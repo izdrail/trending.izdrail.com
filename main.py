@@ -1,6 +1,6 @@
 from fastapi import FastAPI, Query, Depends, HTTPException, Request, status, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.staticfiles import StaticFiles
 from typing import List, Optional, Dict, Any, Union
@@ -196,6 +196,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# Create static directory if it doesn't exist
+static_dir = Path("static")
+static_dir.mkdir(exist_ok=True)
+
+# Mount static files directory
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
 
 # Request logging middleware
 @app.middleware("http")
@@ -623,6 +632,7 @@ async def trending_now_showcase_timeline_v1(
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/ui")
+@version(1)
 async def get_ui():
     """Serve the meme scraper UI from static files"""
     ui_file = static_dir / "index.html"
@@ -1128,38 +1138,6 @@ async def clear_cache_v1(request: Request):
     
     return {"message": "Cache cleared successfully"}
 
-# ----- API V2 ROUTES (FUTURE EXPANSION) -----
-# This section would contain newer versions of endpoints when needed
-
-# ----- VERSIONED APP -----
-# Apply versioning to the FastAPI app
-app = VersionedFastAPI(app,
-    version_format='{major}',
-    prefix_format='/api/v{major}',
-    default_version=(1, 0),
-    enable_latest=True
-)
-
-# Create a static directory for downloads if it doesn't exist
-os.makedirs(settings.DATA_DIR, exist_ok=True)
-app.mount("/downloads", StaticFiles(directory=settings.DATA_DIR), name="downloads")
-
-# ----- STARTUP EVENTS -----
-@app.on_event("startup")
-async def startup_event():
-    logger.info(f"Starting {settings.APP_TITLE} v{settings.APP_VERSION}")
-    
-    # Initialize database if needed
-    Base.metadata.create_all(bind=engine)
-    
-    # Pre-initialize the trends client
-    _ = get_trends_client()
-    
-    logger.info("API startup complete")
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    logger.info("Shutting down API")
 
 # If this module is run directly, start the app with uvicorn
 if __name__ == "__main__":

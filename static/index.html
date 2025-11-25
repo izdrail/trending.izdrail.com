@@ -1,330 +1,711 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TrendsPy API UI</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Vue 3 via CDN -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+
     <style>
-        body { font-family: Arial; background: #111; color: #eee; margin: 0; padding: 20px; }
-        h1, h2 { color: #4fc3f7; }
-        .section {
-            background: #1e1e1e; padding: 15px; margin-bottom: 20px;
-            border-radius: 8px; border: 1px solid #333;
-        }
-        .input-row { margin-bottom: 8px; }
-        input, textarea, select {
-            width: 100%; padding: 8px; margin-top: 3px;
-            background: #222; border: 1px solid #444;
-            color: #fff; border-radius: 6px;
-        }
-        button {
-            width: 100%; padding: 10px; background: #4fc3f7;
-            border: none; border-radius: 6px; cursor: pointer;
-            margin-top: 10px; font-weight: bold;
-        }
-        button:hover { background: #29b6f6; }
-        #result {
-            white-space: pre-wrap;
-            background: #000; padding: 15px; border-radius: 8px;
-            margin-top: 20px; max-height: 500px; overflow-y: auto;
-            border: 1px solid #333;
-        }
+        /* Optional: smooth transitions & better scroll */
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.2s; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+        body { overscroll-behavior-y: contain; }
     </style>
 </head>
-<body>
-
-<h1>TrendsPy API Client UI</h1>
-<p>A static HTML interface for your full FastAPI implementation.</p>
-
-<!-- INTEREST OVER TIME -->
-<div class="section">
-    <h2>Interest Over Time</h2>
-
-    <input id="iot_keywords" placeholder="bitcoin, ethereum">
-    <input id="iot_geo" placeholder="US">
-    <input id="iot_cat" placeholder="category id">
-    <input id="iot_timeframe" value="now 7-d">
-
-    <button onclick="interestOverTime()">Run</button>
+<body class="bg-gray-50">
+<div id="app">
+    <!-- Loading spinner before Vue mounts -->
+    <div class="min-h-screen flex items-center justify-center">
+        <div class="text-center">
+            <div class="inline-block h-8 w-8 animate-spin rounded-full border-4 border-indigo-500 border-t-transparent"></div>
+            <p class="mt-2 text-gray-600">Loading TrendsPy UI...</p>
+        </div>
+    </div>
 </div>
-
-<!-- INTEREST BY REGION -->
-<div class="section">
-    <h2>Interest By Region</h2>
-
-    <input id="ibr_keyword" placeholder="bitcoin">
-    <input id="ibr_geo" placeholder="US">
-    <input id="ibr_res" placeholder="COUNTRY">
-
-    <button onclick="interestByRegion()">Run</button>
-</div>
-
-<!-- RELATED QUERIES -->
-<div class="section">
-    <h2>Related Queries</h2>
-
-    <input id="rq_keyword" placeholder="tesla">
-
-    <button onclick="relatedQueries()">Run</button>
-</div>
-
-<!-- RELATED TOPICS -->
-<div class="section">
-    <h2>Related Topics</h2>
-
-    <input id="rt_keyword" placeholder="apple">
-
-    <button onclick="relatedTopics()">Run</button>
-</div>
-
-<!-- TRENDING NOW -->
-<div class="section">
-    <h2>Trending Now</h2>
-
-    <input id="tn_geo" placeholder="US">
-
-    <button onclick="trendingNow()">Run</button>
-</div>
-
-<!-- TRENDING NOW RSS -->
-<div class="section">
-    <h2>Trending Now (RSS)</h2>
-
-    <input id="tnrss_geo" placeholder="US">
-
-    <button onclick="trendingNowRSS()">Run</button>
-</div>
-
-<!-- TRENDING NEWS BY IDS -->
-<div class="section">
-    <h2>Trending News by IDs</h2>
-
-    <input id="news_ids" placeholder="comma-separated tokens">
-    <input id="news_max" value="3">
-
-    <button onclick="trendNewsByIds()">Run</button>
-</div>
-
-<!-- SHOWCASE TIMELINE -->
-<div class="section">
-    <h2>Trending Showcase Timeline</h2>
-
-    <input id="tst_keywords" placeholder="bitcoin, dogecoin">
-    <input id="tst_timeframe" value="now 7-d">
-
-    <button onclick="showcaseTimeline()">Run</button>
-</div>
-
-<!-- CATEGORIES -->
-<div class="section">
-    <h2>Categories</h2>
-
-    <input id="cat_find" placeholder="search text">
-
-    <button onclick="getCategories()">Run</button>
-</div>
-
-<!-- GEO -->
-<div class="section">
-    <h2>Geo</h2>
-
-    <input id="geo_find" placeholder="search text">
-
-    <button onclick="getGeo()">Run</button>
-</div>
-
-<!-- HISTORY -->
-<div class="section">
-    <h2>History</h2>
-
-    <button onclick="getHistory()">Load History</button>
-</div>
-
-<!-- COMPARISONS -->
-<div class="section">
-    <h2>Comparison Jobs</h2>
-
-    <textarea id="comp_keywords" placeholder='["bitcoin","ethereum"]'></textarea>
-    <input id="comp_geo" placeholder="US">
-    <input id="comp_category" placeholder="optional">
-    <input id="comp_timeframe" value="now 7-d">
-
-    <button onclick="createComparison()">Create Comparison Job</button>
-    <button onclick="listComparisons()">List Jobs</button>
-
-    <input id="comp_id" placeholder="Comparison ID">
-    <button onclick="getComparison()">Get Job</button>
-    <button onclick="deleteComparison()">Delete Job</button>
-</div>
-
-<!-- EXPORT -->
-<div class="section">
-    <h2>Export</h2>
-
-    <textarea id="export_keywords" placeholder='["bitcoin","ethereum"]'></textarea>
-    <input id="export_geo" placeholder="US">
-    <input id="export_category" placeholder="0">
-    <input id="export_timeframe" value="now 7-d">
-
-    <button onclick="createExport()">Create Export</button>
-
-    <input id="export_id" placeholder="Export ID">
-    <button onclick="getExportStatus()">Check Export Status</button>
-</div>
-
-<!-- RESULTS -->
-<h2>Response</h2>
-<pre id="result">Waiting...</pre>
 
 <script>
+    const { createApp, ref, onMounted, computed } = Vue;
 
-    const API = "/api/v1";   // relative prefix
+    createApp({
+        setup() {
+            // ===== STATE =====
+            const activeTab = ref('overview');
+            const health = ref(null);
+            const versionInfo = ref(null);
+            const stats = ref(null);
+            const statsLoading = ref(false);
 
-    function showResult(data) {
-        document.getElementById("result").textContent =
-            typeof data === "string" ? data : JSON.stringify(data, null, 2);
-    }
+            // Interest Over Time
+            const iotForm = ref({
+                keywords: 'vue, react, svelte',
+                geo: '',
+                cat: '',
+                timeframe: 'now 7-d'
+            });
+            const iotLoading = ref(false);
+            const iotResult = ref(null);
 
-    /* -----------------------------
-       API CALL HELPERS
-    --------------------------------*/
+            // Comparisons
+            const comparisons = ref([]);
+            const comparisonsLoading = ref(false);
+            const showCreateComparison = ref(false);
+            const currentComparison = ref(null);
+            const comparisonForm = ref({
+                title: '',
+                description: '',
+                keywords: '',
+                geo: '',
+                cat: '',
+                timeframe: 'now 7-d'
+            });
+            const comparisonLoading = ref(false);
+            const viewingComparison = ref(null);
 
-    async function post(url, body) {
-        const res = await fetch(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body)
-        });
-        return res.json();
-    }
+            // Exports
+            const exportForm = ref({
+                query_type: 'interest_over_time',
+                params: '{\n  "keywords": ["vue", "react"]\n}',
+                format: 'csv'
+            });
+            const exportLoading = ref(false);
+            const exports = ref([]);
+            const exportsLoading = ref(false);
 
-    async function get(url) {
-        const res = await fetch(url);
-        return res.json();
-    }
+            // Cache
+            const adminApiKey = ref('');
+            const cacheClearing = ref(false);
+            const cacheMessage = ref('');
 
-    async function del(url) {
-        const res = await fetch(url, { method: "DELETE" });
-        return res.json();
-    }
+            // ===== COMPUTED =====
+            const iotResultRows = computed(() => {
+                if (!iotResult.value || iotResult.value.error || !iotResult.value.date) return [];
+                const keys = Object.keys(iotResult.value).filter(k => k !== 'date');
+                return iotResult.value.date.map((date, idx) => {
+                    const row = { date };
+                    keys.forEach(k => { row[k] = iotResult.value[k]?.[idx] || 0; });
+                    return row;
+                });
+            });
 
-    /* ---------------------------------
-       ENDPOINT FUNCTIONS
-    ----------------------------------*/
+            // ===== TABS =====
+            const tabs = [
+                { id: 'overview', label: 'Overview' },
+                { id: 'interest-over-time', label: 'Interest Over Time' },
+                { id: 'comparisons', label: 'Comparisons' },
+                { id: 'exports', label: 'Exports' },
+                { id: 'cache', label: 'Cache' }
+            ];
 
-    async function interestOverTime() {
-        const body = {
-            keywords: document.getElementById("iot_keywords").value.split(",").map(x => x.trim()),
-            geo: document.getElementById("iot_geo").value || null,
-            category: document.getElementById("iot_cat").value || null,
-            timeframe: document.getElementById("iot_timeframe").value || null
-        };
-        showResult(await post(`${API}/interest_over_time`, body));
-    }
+            // ===== HELPERS =====
+            const API_BASE = 'http://localhost:1099/api/v1';
 
-    async function interestByRegion() {
-        const body = {
-            keyword: document.getElementById("ibr_keyword").value,
-            geo: document.getElementById("ibr_geo").value,
-            resolution: document.getElementById("ibr_res").value
-        };
-        showResult(await post(`${API}/interest_by_region`, body));
-    }
+            const showError = (msg) => {
+                alert(`⚠️ Error: ${msg}`);
+            };
 
-    async function relatedQueries() {
-        const body = { keyword: document.getElementById("rq_keyword").value };
-        showResult(await post(`${API}/related_queries`, body));
-    }
+            const apiFetch = async (url, options = {}) => {
+                try {
+                    const res = await fetch(url, {
+                        ...options,
+                        headers: {
+                            'Content-Type': 'application/json',
+                            ...(options.headers || {})
+                        }
+                    });
+                    if (!res.ok) {
+                        const err = await res.json().catch(() => ({}));
+                        throw new Error(err.detail || `HTTP ${res.status}`);
+                    }
+                    return await res.json();
+                } catch (e) {
+                    console.error('API Error:', e);
+                    throw e;
+                }
+            };
 
-    async function relatedTopics() {
-        const body = { keyword: document.getElementById("rt_keyword").value };
-        showResult(await post(`${API}/related_topics`, body));
-    }
+            // ===== LIFECYCLE =====
+            onMounted(async () => {
+                await fetchHealth();
+                await fetchVersion();
+                await fetchStats();
+                await fetchComparisons();
+            });
 
-    async function trendingNow() {
-        const body = { geo: document.getElementById("tn_geo").value };
-        showResult(await post(`${API}/trending_now`, body));
-    }
+            // ===== API METHODS =====
+            const fetchHealth = async () => {
+                try {
+                    health.value = await apiFetch(`${API_BASE}/health`);
+                } catch (e) {
+                    health.value = { status: 'unhealthy', error: e.message };
+                }
+            };
 
-    async function trendingNowRSS() {
-        const body = { geo: document.getElementById("tnrss_geo").value };
-        showResult(await post(`${API}/trending_now_by_rss`, body));
-    }
+            const fetchVersion = async () => {
+                try {
+                    versionInfo.value = await apiFetch(`${API_BASE}/version`);
+                } catch (e) {
+                    console.warn('Version fetch failed');
+                }
+            };
 
-    async function trendNewsByIds() {
-        const body = {
-            ids: document.getElementById("news_ids").value.split(",").map(x => x.trim()),
-            max: parseInt(document.getElementById("news_max").value)
-        };
-        showResult(await post(`${API}/trending_now_news_by_ids`, body));
-    }
+            const fetchStats = async () => {
+                statsLoading.value = true;
+                try {
+                    stats.value = await apiFetch(`${API_BASE}/stats`);
+                } catch (e) {
+                    console.warn('Stats fetch failed');
+                } finally {
+                    statsLoading.value = false;
+                }
+            };
 
-    async function showcaseTimeline() {
-        const body = {
-            keywords: document.getElementById("tst_keywords").value.split(",").map(x => x.trim()),
-            timeframe: document.getElementById("tst_timeframe").value
-        };
-        showResult(await post(`${API}/trending_now_showcase_timeline`, body));
-    }
+            const fetchInterestOverTime = async () => {
+                iotLoading.value = true;
+                iotResult.value = null;
+                try {
+                    const payload = {
+                        keywords: iotForm.value.keywords.split(',').map(k => k.trim()).filter(Boolean),
+                        geo: iotForm.value.geo || undefined,
+                        cat: iotForm.value.cat || undefined,
+                        timeframe: iotForm.value.timeframe
+                    };
+                    iotResult.value = await apiFetch(`${API_BASE}/interest_over_time`, {
+                        method: 'POST',
+                        body: JSON.stringify(payload)
+                    });
+                } catch (e) {
+                    iotResult.value = { error: e.message };
+                } finally {
+                    iotLoading.value = false;
+                }
+            };
 
-    async function getCategories() {
-        const q = document.getElementById("cat_find").value;
-        showResult(await get(`${API}/categories?text=${encodeURIComponent(q)}`));
-    }
+            const fetchComparisons = async () => {
+                comparisonsLoading.value = true;
+                try {
+                    const res = await apiFetch(`${API_BASE}/comparisons?limit=100`);
+                    comparisons.value = res.results || [];
+                } catch (e) {
+                    console.warn('Comparisons fetch failed');
+                } finally {
+                    comparisonsLoading.value = false;
+                }
+            };
 
-    async function getGeo() {
-        const q = document.getElementById("geo_find").value;
-        showResult(await get(`${API}/geo?text=${encodeURIComponent(q)}`));
-    }
+            const createComparison = async () => {
+                comparisonLoading.value = true;
+                try {
+                    const payload = {
+                        title: comparisonForm.value.title,
+                        description: comparisonForm.value.description || undefined,
+                        keywords: comparisonForm.value.keywords.split(',').map(k => k.trim()).filter(Boolean),
+                        geo: comparisonForm.value.geo || undefined,
+                        cat: comparisonForm.value.cat || undefined,
+                        timeframe: comparisonForm.value.timeframe
+                    };
+                    await apiFetch(`${API_BASE}/comparisons`, {
+                        method: 'POST',
+                        body: JSON.stringify(payload)
+                    });
+                    await fetchComparisons();
+                    showCreateComparison.value = false;
+                    comparisonForm.value = { title: '', description: '', keywords: '', geo: '', cat: '', timeframe: 'now 7-d' };
+                } catch (e) {
+                    showError(e.message);
+                } finally {
+                    comparisonLoading.value = false;
+                }
+            };
 
-    async function getHistory() {
-        showResult(await get(`${API}/history`));
-    }
+            const viewComparison = async (id) => {
+                try {
+                    viewingComparison.value = await apiFetch(`${API_BASE}/comparisons/${id}`);
+                } catch (e) {
+                    showError(e.message);
+                }
+            };
 
-    /* COMPARISONS */
+            const createExport = async () => {
+                exportLoading.value = true;
+                try {
+                    const payload = {
+                        query_type: exportForm.value.query_type,
+                        params: JSON.parse(exportForm.value.params),
+                        format: exportForm.value.format
+                    };
+                    const res = await apiFetch(`${API_BASE}/export`, {
+                        method: 'POST',
+                        body: JSON.stringify(payload)
+                    });
+                    alert(`✅ Export started! ID: ${res.id}\nCheck the Exports tab in a moment.`);
+                    // For demo: push local stub
+                    exports.value.unshift({
+                        id: res.id,
+                        query_type: payload.query_type,
+                        format: payload.format,
+                        status: 'pending',
+                        created_at: new Date().toISOString()
+                    });
+                } catch (e) {
+                    if (e.message.includes('JSON')) {
+                        showError('Invalid JSON in parameters. Check syntax.');
+                    } else {
+                        showError(e.message);
+                    }
+                } finally {
+                    exportLoading.value = false;
+                }
+            };
 
-    async function createComparison() {
-        const body = {
-            keywords: JSON.parse(document.getElementById("comp_keywords").value),
-            geo: document.getElementById("comp_geo").value,
-            category: document.getElementById("comp_category").value || null,
-            timeframe: document.getElementById("comp_timeframe").value
-        };
-        showResult(await post(`${API}/comparisons`, body));
-    }
+            const clearCache = async () => {
+                if (!adminApiKey.value) {
+                    alert('🔑 Please enter the admin API key');
+                    return;
+                }
+                cacheClearing.value = true;
+                cacheMessage.value = '';
+                try {
+                    const res = await fetch(`${API_BASE}/cache`, {
+                        method: 'DELETE',
+                        headers: { 'X-API-Key': adminApiKey.value }
+                    });
+                    if (res.ok) {
+                        cacheMessage.value = '✅ Cache cleared successfully!';
+                        setTimeout(() => cacheMessage.value = '', 3000);
+                    } else {
+                        const err = await res.json().catch(() => ({}));
+                        throw new Error(err.detail || `HTTP ${res.status}`);
+                    }
+                } catch (e) {
+                    cacheMessage.value = `❌ ${e.message}`;
+                } finally {
+                    cacheClearing.value = false;
+                }
+            };
 
-    async function listComparisons() {
-        showResult(await get(`${API}/comparisons`));
-    }
+            const exportResult = (format) => {
+                if (!iotResult.value || iotResult.value.error) return;
+                try {
+                    let dataStr;
+                    if (format === 'json') {
+                        dataStr = JSON.stringify(iotResult.value, null, 2);
+                    } else {
+                        // CSV
+                        const rows = iotResultRows.value;
+                        const headers = rows.length ? Object.keys(rows[0]) : [];
+                        const csvRows = rows.map(row =>
+                            headers.map(h => `"${String(row[h]).replace(/"/g, '""')}"`).join(',')
+                        );
+                        dataStr = [headers.join(','), ...csvRows].join('\n');
+                    }
 
-    async function getComparison() {
-        const id = document.getElementById("comp_id").value;
-        showResult(await get(`${API}/comparisons/${id}`));
-    }
+                    const blob = new Blob([dataStr], {
+                        type: format === 'csv' ? 'text/csv' : 'application/json'
+                    });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `trendspy_${new Date().toISOString().slice(0,10)}.${format}`;
+                    document.body.appendChild(a);
+                    a.click();
+                    setTimeout(() => {
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                    }, 0);
+                } catch (e) {
+                    showError('Export failed: ' + e.message);
+                }
+            };
 
-    async function deleteComparison() {
-        const id = document.getElementById("comp_id").value;
-        showResult(await del(`${API}/comparisons/${id}`));
-    }
+            // ===== TEMPLATE =====
+            return {
+                // State
+                activeTab, health, versionInfo, stats, statsLoading,
+                iotForm, iotLoading, iotResult, iotResultRows,
+                comparisons, comparisonsLoading,
+                showCreateComparison, currentComparison, comparisonForm, comparisonLoading, viewingComparison,
+                exportForm, exportLoading, exports,
+                adminApiKey, cacheClearing, cacheMessage,
+                tabs,
 
-    /* EXPORT */
+                // Actions
+                fetchHealth, fetchVersion, fetchStats,
+                fetchInterestOverTime, createComparison, viewComparison,
+                createExport, clearCache, exportResult,
 
-    async function createExport() {
-        const body = {
-            keywords: JSON.parse(document.getElementById("export_keywords").value),
-            geo: document.getElementById("export_geo").value,
-            category: document.getElementById("export_category").value,
-            timeframe: document.getElementById("export_timeframe").value
-        };
-        showResult(await post(`${API}/export`, body));
-    }
+                // Utils
+                showError
+            };
+        },
 
-    async function getExportStatus() {
-        const id = document.getElementById("export_id").value;
-        showResult(await get(`${API}/export/${id}`));
-    }
+        template: `
+        <div class="min-h-screen flex flex-col">
+          <!-- Header -->
+          <header class="bg-indigo-700 text-white shadow-md">
+            <div class="container mx-auto px-4 py-4 flex justify-between items-center">
+              <h1 class="text-2xl font-bold">📈 TrendsPy API UI</h1>
+              <div class="text-sm opacity-90">
+                v{{ versionInfo?.version || '—' }} • {{ new Date().getFullYear() }}
+              </div>
+            </div>
+          </header>
 
+          <!-- Tabs -->
+          <nav class="bg-white shadow-sm">
+            <div class="container mx-auto px-4">
+              <div class="flex space-x-1">
+                <button
+                  v-for="tab in tabs"
+                  :key="tab.id"
+                  @click="activeTab = tab.id"
+                  :class="[
+                    'px-4 py-3 font-medium text-sm rounded-t-lg transition',
+                    activeTab === tab.id
+                      ? 'bg-indigo-100 text-indigo-700 border-t border-l border-r border-gray-200'
+                      : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'
+                  ]"
+                >
+                  {{ tab.label }}
+                </button>
+              </div>
+            </div>
+          </nav>
+
+          <!-- Main -->
+          <main class="container mx-auto px-4 py-6 flex-grow">
+            <!-- Overview -->
+            <div v-if="activeTab === 'overview'" class="space-y-6">
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="bg-white p-5 rounded-lg shadow">
+                  <h2 class="text-lg font-semibold mb-3 flex items-center">
+                    <span class="w-3 h-3 bg-green-500 rounded-full mr-2"></span>
+                    API Health
+                  </h2>
+                  <div v-if="health" class="space-y-2">
+                    <div class="flex justify-between">
+                      <span>Status:</span>
+                      <span :class="health.status === 'healthy' ? 'text-green-600' : 'text-red-600'">
+                        {{ health.status }}
+                      </span>
+                    </div>
+                    <div class="flex justify-between">
+                      <span>Database:</span>
+                      <span>{{ health.database || '—' }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                      <span>TrendsPy:</span>
+                      <span>{{ health.trendspy_client || '—' }}</span>
+                    </div>
+                    <div class="text-xs text-gray-500 mt-2">
+                      Checked: {{ new Date(health.timestamp).toLocaleString() }}
+                    </div>
+                  </div>
+                  <div v-else class="text-gray-500">Loading...</div>
+                </div>
+
+                <div class="bg-white p-5 rounded-lg shadow">
+                  <h2 class="text-lg font-semibold mb-3">API Version</h2>
+                  <div v-if="versionInfo" class="space-y-1">
+                    <p><strong>v{{ versionInfo.version }}</strong></p>
+                    <p>{{ versionInfo.release_date }}</p>
+                    <ul class="list-disc pl-5 text-sm text-gray-700">
+                      <li v-for="(change, idx) in versionInfo.changes" :key="idx">{{ change }}</li>
+                    </ul>
+                  </div>
+                  <div v-else class="text-gray-500">Loading...</div>
+                </div>
+              </div>
+
+              <div class="bg-white p-5 rounded-lg shadow">
+                <h2 class="text-lg font-semibold mb-3">📊 API Stats (Last 7 Days)</h2>
+                <div v-if="statsLoading" class="text-center py-4">Loading...</div>
+                <div v-else-if="stats" class="space-y-4">
+                  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="bg-blue-50 p-4 rounded">
+                      <p class="text-2xl font-bold text-blue-700">{{ stats.total_requests }}</p>
+                      <p class="text-sm text-gray-600">Total Requests</p>
+                    </div>
+                    <div class="bg-green-50 p-4 rounded">
+                      <p class="text-2xl font-bold text-green-700">
+                        {{ stats.requests_by_status.find(s => s.status_code === 200)?.count || 0 }}
+                      </p>
+                      <p class="text-sm text-gray-600">200 OK</p>
+                    </div>
+                    <div class="bg-yellow-50 p-4 rounded">
+                      <p class="text-2xl font-bold text-yellow-700">
+                        {{ stats.requests_by_status.find(s => s.status_code === 429)?.count || 0 }}
+                      </p>
+                      <p class="text-sm text-gray-600">429 Rate Limited</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Interest Over Time -->
+            <div v-else-if="activeTab === 'interest-over-time'" class="space-y-6">
+              <div class="bg-white p-5 rounded-lg shadow">
+                <h2 class="text-xl font-bold mb-4">🔍 Interest Over Time</h2>
+                <form @submit.prevent="fetchInterestOverTime" class="space-y-4">
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Keywords (comma-separated)</label>
+                    <input
+                      v-model="iotForm.keywords"
+                      type="text"
+                      class="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                      placeholder="e.g. vue, react"
+                      required
+                    />
+                  </div>
+                  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div><label class="block text-sm mb-1">Geo (opt)</label>
+                      <input v-model="iotForm.geo" type="text" class="w-full px-3 py-2 border rounded" placeholder="US" />
+                    </div>
+                    <div><label class="block text-sm mb-1">Category (opt)</label>
+                      <input v-model="iotForm.cat" type="text" class="w-full px-3 py-2 border rounded" placeholder="31" />
+                    </div>
+                    <div><label class="block text-sm mb-1">Timeframe</label>
+                      <select v-model="iotForm.timeframe" class="w-full px-3 py-2 border rounded">
+                        <option value="now 1-H">Past hour</option>
+                        <option value="now 4-H">Past 4h</option>
+                        <option value="now 1-d">Past day</option>
+                        <option value="now 7-d">Past 7d</option>
+                        <option value="today 1-m">Past 30d</option>
+                        <option value="today 3-m">Past 90d</option>
+                        <option value="today 12-m">Past year</option>
+                        <option value="all">All time</option>
+                      </select>
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    :disabled="iotLoading"
+                    class="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 disabled:opacity-50"
+                  >
+                    {{ iotLoading ? 'Fetching...' : 'Fetch Data' }}
+                  </button>
+                </form>
+              </div>
+
+              <div v-if="iotResult" class="bg-white p-5 rounded-lg shadow overflow-auto">
+                <h3 class="font-semibold mb-3">Results</h3>
+                <div v-if="iotResult.error" class="text-red-600 p-2 bg-red-50 rounded">{{ iotResult.error }}</div>
+                <div v-else class="overflow-x-auto">
+                  <table class="min-w-full text-sm">
+                    <thead class="bg-gray-100">
+                      <tr>
+                        <th class="px-3 py-2 text-left">Date</th>
+                        <th v-for="kw in Object.keys(iotResult).filter(k => k !== 'date')" :key="kw" class="px-3 py-2 text-right">{{ kw }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(row, idx) in iotResultRows" :key="idx" class="border-t hover:bg-gray-50">
+                        <td class="px-3 py-2 font-mono">{{ row.date }}</td>
+                        <td v-for="kw in Object.keys(iotResult).filter(k => k !== 'date')" :key="kw" class="px-3 py-2 text-right">{{ row[kw] }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="mt-4 flex space-x-2">
+                  <button @click="exportResult('csv')" class="px-3 py-1 bg-gray-200 rounded text-sm hover:bg-gray-300">Export CSV</button>
+                  <button @click="exportResult('json')" class="px-3 py-1 bg-gray-200 rounded text-sm hover:bg-gray-300">Export JSON</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Comparisons -->
+            <div v-else-if="activeTab === 'comparisons'" class="space-y-6">
+              <div class="bg-white p-5 rounded-lg shadow">
+                <h2 class="text-xl font-bold mb-4">📊 Keyword Comparisons</h2>
+                <button @click="showCreateComparison = true" class="mb-4 px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700">
+                  + Create Comparison
+                </button>
+
+                <div v-if="comparisonsLoading" class="text-center py-4">Loading...</div>
+                <div v-else class="space-y-4">
+                  <div v-for="comp in comparisons" :key="comp.id" class="border rounded-lg p-4 hover:bg-gray-50">
+                    <div class="flex justify-between">
+                      <div>
+                        <h3 class="font-bold">{{ comp.title }}</h3>
+                        <p class="text-sm text-gray-600">Keywords: {{ comp.keywords.join(', ') }}</p>
+                      </div>
+                      <div class="space-x-2">
+                        <button @click="viewComparison(comp.id)" class="text-indigo-600 text-sm">View</button>
+                        <button @click="showCreateComparison = true; currentComparison = comp; Object.assign(comparisonForm, { title: comp.title, description: comp.description || '', keywords: comp.keywords.join(', '), geo: comp.geo || '', cat: comp.cat || '', timeframe: comp.timeframe })" class="text-blue-600 text-sm">Edit</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div v-if="comparisons.length === 0" class="text-gray-500 py-4 text-center">No comparisons yet.</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Exports -->
+            <div v-else-if="activeTab === 'exports'" class="space-y-6">
+              <div class="bg-white p-5 rounded-lg shadow">
+                <h2 class="text-xl font-bold mb-4">📥 Data Exports</h2>
+                <form @submit.prevent="createExport" class="space-y-4">
+                  <div>
+                    <label class="block text-sm font-medium mb-1">Query Type</label>
+                    <select v-model="exportForm.query_type" class="w-full px-3 py-2 border rounded">
+                      <option value="interest_over_time">Interest Over Time</option>
+                      <option value="interest_by_region">Interest By Region</option>
+                      <option value="related_queries">Related Queries</option>
+                      <option value="related_topics">Related Topics</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-sm font-medium mb-1">Parameters (JSON)</label>
+                    <textarea v-model="exportForm.params" class="w-full px-3 py-2 border rounded font-mono" rows="4" required></textarea>
+                  </div>
+                  <div class="flex items-end space-x-4">
+                    <div>
+                      <label class="block text-sm mb-1">Format</label>
+                      <select v-model="exportForm.format" class="px-3 py-2 border rounded">
+                        <option value="csv">CSV</option>
+                        <option value="json">JSON</option>
+                        <option value="excel">Excel</option>
+                      </select>
+                    </div>
+                    <button :disabled="exportLoading" class="px-4 py-2 bg-indigo-600 text-white rounded disabled:opacity-50">
+                      {{ exportLoading ? 'Starting...' : 'Start Export' }}
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="bg-white p-5 rounded-lg shadow">
+                <h3 class="font-semibold mb-3">Recent Export Jobs</h3>
+                <div v-for="exp in exports.slice(0,5)" :key="exp.id" class="border-l-4 pl-3 py-2"
+                     :class="{
+                       'border-green-500 bg-green-50': exp.status === 'completed',
+                       'border-yellow-500 bg-yellow-50': exp.status === 'processing',
+                       'border-red-500 bg-red-50': exp.status === 'failed',
+                       'border-gray-500 bg-gray-50': exp.status === 'pending'
+                     }">
+                  <div class="flex justify-between">
+                    <span class="font-mono text-sm">[{{ exp.id }}] {{ exp.query_type }}</span>
+                    <span class="px-2 py-0.5 rounded text-xs"
+                          :class="{
+                            'bg-green-200 text-green-800': exp.status === 'completed',
+                            'bg-yellow-200 text-yellow-800': exp.status === 'processing',
+                            'bg-red-200 text-red-800': exp.status === 'failed',
+                            'bg-gray-200 text-gray-800': exp.status === 'pending'
+                          }">
+                      {{ exp.status }}
+                    </span>
+                  </div>
+                  <div class="text-xs text-gray-600">{{ new Date(exp.created_at).toLocaleString() }}</div>
+                </div>
+                <div v-if="exports.length === 0" class="text-gray-500 py-2">No exports yet.</div>
+              </div>
+            </div>
+
+            <!-- Cache -->
+            <div v-else-if="activeTab === 'cache'" class="space-y-6 max-w-2xl">
+              <div class="bg-white p-5 rounded-lg shadow">
+                <h2 class="text-xl font-bold mb-4">🧹 Cache Management</h2>
+                <p class="mb-4 text-gray-600">Clear server cache (requires admin key).</p>
+                <div class="space-y-4">
+                  <div>
+                    <label class="block text-sm font-medium mb-1">Admin API Key</label>
+                    <input v-model="adminApiKey" type="password" class="w-full px-3 py-2 border rounded" placeholder="admin_secret_key" />
+                  </div>
+                  <button @click="clearCache" :disabled="cacheClearing" class="px-4 py-2 bg-red-600 text-white rounded disabled:opacity-50">
+                    {{ cacheClearing ? 'Clearing...' : 'Clear Cache' }}
+                  </button>
+                  <div v-if="cacheMessage" class="p-2 rounded" :class="cacheMessage.startsWith('✅') ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'">
+                    {{ cacheMessage }}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Footer -->
+            <footer class="mt-12 text-center text-gray-500 text-sm pb-6">
+              <p>TrendsPy API UI — Standalone HTML</p>
+              <p class="mt-1">
+                <a href="http://localhost:1099/docs" target="_blank" class="text-indigo-600 hover:underline">Open API Docs</a>
+              </p>
+            </footer>
+          </main>
+
+          <!-- Modals via v-if (no need for portal in simple case) -->
+          <!-- Create/Edit Comparison Modal -->
+          <div v-if="showCreateComparison" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+            <div class="bg-white rounded-lg w-full max-w-2xl overflow-auto max-h-[90vh]">
+              <div class="p-5 border-b flex justify-between">
+                <h3 class="font-bold">{{ currentComparison ? 'Edit Comparison' : 'Create Comparison' }}</h3>
+                <button @click="showCreateComparison = false" class="text-gray-500">&times;</button>
+              </div>
+              <div class="p-5 space-y-4">
+                <input v-model="comparisonForm.title" placeholder="Title *" class="w-full px-3 py-2 border rounded" required />
+                <textarea v-model="comparisonForm.description" placeholder="Description" class="w-full px-3 py-2 border rounded" rows="2"></textarea>
+                <input v-model="comparisonForm.keywords" placeholder="Keywords (comma-separated) *" class="w-full px-3 py-2 border rounded" required />
+                <div class="grid grid-cols-2 gap-4">
+                  <input v-model="comparisonForm.geo" placeholder="Geo (opt)" class="w-full px-3 py-2 border rounded" />
+                  <input v-model="comparisonForm.cat" placeholder="Category (opt)" class="w-full px-3 py-2 border rounded" />
+                </div>
+                <select v-model="comparisonForm.timeframe" class="w-full px-3 py-2 border rounded">
+                  <option value="now 7-d">Past 7 days</option>
+                  <option value="today 1-m">Past 30 days</option>
+                  <option value="today 3-m">Past 90 days</option>
+                </select>
+              </div>
+              <div class="p-5 border-t flex justify-end space-x-3">
+                <button @click="showCreateComparison = false" class="px-4 py-2 bg-gray-200 rounded">Cancel</button>
+                <button @click="createComparison" :disabled="comparisonLoading" class="px-4 py-2 bg-indigo-600 text-white rounded disabled:opacity-50">
+                  {{ comparisonLoading ? 'Saving...' : currentComparison ? 'Update' : 'Create' }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- View Comparison Modal -->
+          <div v-if="viewingComparison" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+            <div class="bg-white rounded-lg w-full max-w-4xl max-h-[90vh] overflow-auto">
+              <div class="p-5 border-b flex justify-between">
+                <h3 class="font-bold">{{ viewingComparison.title }}</h3>
+                <button @click="viewingComparison = null" class="text-gray-500">&times;</button>
+              </div>
+              <div class="p-5">
+                <p class="text-gray-600 mb-2">{{ viewingComparison.description }}</p>
+                <p class="text-sm mb-4">
+                  Keywords: <span class="font-mono">{{ viewingComparison.keywords.join(', ') }}</span>
+                </p>
+                <div v-if="viewingComparison.data" class="overflow-auto">
+                  <table class="min-w-full text-sm">
+                    <thead class="bg-gray-100">
+                      <tr>
+                        <th class="px-3 py-2 text-left">Date</th>
+                        <th v-for="kw in viewingComparison.keywords" :key="kw" class="px-3 py-2 text-right">{{ kw }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(date, idx) in Object.keys(viewingComparison.data[viewingComparison.keywords[0]] || {})" :key="idx">
+                        <td class="px-3 py-2 font-mono">{{ date }}</td>
+                        <td v-for="kw in viewingComparison.keywords" :key="kw" class="px-3 py-2 text-right">
+                          {{ viewingComparison.data[kw]?.[date] || 0 }}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div v-else class="text-gray-500 py-4">
+                  Data is being fetched in background...
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `
+    }).mount('#app');
 </script>
-
 </body>
 </html>
