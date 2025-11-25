@@ -1,72 +1,64 @@
-# Base image
-FROM python:3.11
-#FROM ubuntu:latest
+# ------------------------------------------------------------
+# Base image (stable, supports Chromium + JDK + tooling)
+# ------------------------------------------------------------
+FROM ubuntu:22.04
 
-WORKDIR /home/trending
-LABEL maintainer="Stefan Bogdanel <stefan@izdrail.com>"
+ENV DEBIAN_FRONTEND=noninteractive
 
-# Install dependencies
+# ------------------------------------------------------------
+# System dependencies
+# ------------------------------------------------------------
 RUN apt update && apt install -y \
     curl \
-    nodejs \
-    npm \
+    wget \
+    git \
+    build-essential \
+    software-properties-common \
     mlocate \
     net-tools \
     ffmpeg \
-    software-properties-common \
+    chromium-browser \
     openjdk-17-jdk \
     maven \
-    chromium \
-    && apt-get clean
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# Install pip packages and supervisord
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install supervisor pipx 
+# ------------------------------------------------------------
+# Install Python 3.11
+# ------------------------------------------------------------
+RUN add-apt-repository ppa:deadsnakes/ppa -y && \
+    apt update && apt install -y python3.11 python3.11-venv python3.11-distutils && \
+    ln -s /usr/bin/python3.11 /usr/bin/python
 
-WORKDIR /home/skraper
-RUN git clone https://github.com/sokomishalov/skraper.git .
-RUN pwd
-WORKDIR /home/skraper
-RUN ./mvnw clean package -DskipTests=true \
-    && mkdir -p /usr/local/skraper \
-    && cp /home/skraper/cli/target/cli.jar /usr/local/skraper/
-RUN echo '#!/bin/bash\njava -jar /usr/local/skraper/cli.jar "$@"' > /usr/local/bin/skraper \
-    && chmod +x /usr/local/bin/skraper
+# ------------------------------------------------------------
+# Install Node.js + npm (LTS)
+# ------------------------------------------------------------
+RUN curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - && \
+    apt install -y nodejs && \
+    npm install -g npm
 
-WORKDIR /home/trending
-# Install Python packages
+# ------------------------------------------------------------
+# Workdir + virtual environment
+# ------------------------------------------------------------
+WORKDIR /app
+RUN python -m venv /app/venv
+ENV PATH="/app/venv/bin:$PATH"
+
+# ------------------------------------------------------------
+# Install Python dependencies
+# ------------------------------------------------------------
+
 COPY ./requirements.txt /home/trending/requirements.txt
-RUN pip install --no-cache-dir --upgrade -r /home/trending/requirements.txt \
-    && pip install trendspy justext text2emotion pymupdf4llm python-multipart sqlalchemy spacy spacy-llm yake fastapi_versioning tls_client uvicorn gnews \
+RUN pip3 install --no-cache-dir --upgrade -r /home/trending/requirements.txt \
+    && pip3 install trendspy justext text2emotion pymupdf4llm python-multipart sqlalchemy spacy spacy-llm yake fastapi_versioning tls_client uvicorn gnews \
     && python3 -m nltk.downloader -d /usr/local/share/nltk_data wordnet punkt stopwords vader_lexicon \
     && python3 -m spacy download en_core_web_md \
     && python3 -m textblob.download_corpora
-
-
-# Customize shell with Zsh
-RUN sh -c "$(wget -O- https://github.com/deluan/zsh-in-docker/releases/download/v1.1.5/zsh-in-docker.sh)" -- \
-    -t https://github.com/denysdovhan/spaceship-prompt \
-    -a 'SPACESHIP_PROMPT_ADD_NEWLINE="false"' \
-    -a 'SPACESHIP_PROMPT_SEPARATE_LINE="false"' \
-    -p git \
-    -p ssh-agent \
-    -p https://github.com/zsh-users/zsh-autosuggestions \
-    -p https://github.com/zsh-users/zsh-completions
-
+# ------------------------------------------------------------
+# Copy application code
+# ------------------------------------------------------------
 COPY . .
 
-
-# Supervisord configuration
-COPY docker/supervisord.conf /etc/supervisord.conf
-
-# Update database
-RUN updatedb
-
-
-# Expose application port
-EXPOSE 1099
-
-
-
-# Run application
-ENTRYPOINT ["supervisord", "-c", "/etc/supervisord.conf", "-n"]
+# ------------------------------------------------------------
+# Run command
+# ------------------------------------------------------------
+CMD ["python", "main.py"]

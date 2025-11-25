@@ -22,7 +22,6 @@ from pathlib import Path
 
 from fastapi_versioning import VersionedFastAPI, version
 from cachetools import TTLCache
-from scraper_service import ScraperService
 # ----- CONFIGURATION -----
 class Settings:
     APP_TITLE = "TrendsPy API"
@@ -186,10 +185,6 @@ app = FastAPI(
     version=settings.APP_VERSION,
 )
 
-
-
-scraper_service = ScraperService()
-app.include_router(scraper_service.router)
 
 
 
@@ -626,6 +621,24 @@ async def trending_now_showcase_timeline_v1(
     except Exception as e:
         logger.exception("trending_now_showcase_timeline_v1 failed")
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/ui")
+async def get_ui():
+    """Serve the meme scraper UI from static files"""
+    ui_file = static_dir / "index.html"
+
+    if not ui_file.exists():
+        return JSONResponse(
+            status_code=404,
+            content={
+                "error": "UI file not found",
+                "message": "Please create static/index.html file. See the documentation for the HTML template."
+            }
+        )
+
+    return FileResponse(ui_file)
+
+
 
 @app.get("/api/v1/categories")
 @version(1)

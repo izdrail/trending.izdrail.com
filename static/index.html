@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>TrendsPy API UI</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body { font-family: Arial; background: #111; color: #eee; margin: 0; padding: 20px; }
+        h1, h2 { color: #4fc3f7; }
+        .section {
+            background: #1e1e1e; padding: 15px; margin-bottom: 20px;
+            border-radius: 8px; border: 1px solid #333;
+        }
+        .input-row { margin-bottom: 8px; }
+        input, textarea, select {
+            width: 100%; padding: 8px; margin-top: 3px;
+            background: #222; border: 1px solid #444;
+            color: #fff; border-radius: 6px;
+        }
+        button {
+            width: 100%; padding: 10px; background: #4fc3f7;
+            border: none; border-radius: 6px; cursor: pointer;
+            margin-top: 10px; font-weight: bold;
+        }
+        button:hover { background: #29b6f6; }
+        #result {
+            white-space: pre-wrap;
+            background: #000; padding: 15px; border-radius: 8px;
+            margin-top: 20px; max-height: 500px; overflow-y: auto;
+            border: 1px solid #333;
+        }
+    </style>
+</head>
+<body>
+
+<h1>TrendsPy API Client UI</h1>
+<p>A static HTML interface for your full FastAPI implementation.</p>
+
+<!-- INTEREST OVER TIME -->
+<div class="section">
+    <h2>Interest Over Time</h2>
+
+    <input id="iot_keywords" placeholder="bitcoin, ethereum">
+    <input id="iot_geo" placeholder="US">
+    <input id="iot_cat" placeholder="category id">
+    <input id="iot_timeframe" value="now 7-d">
+
+    <button onclick="interestOverTime()">Run</button>
+</div>
+
+<!-- INTEREST BY REGION -->
+<div class="section">
+    <h2>Interest By Region</h2>
+
+    <input id="ibr_keyword" placeholder="bitcoin">
+    <input id="ibr_geo" placeholder="US">
+    <input id="ibr_res" placeholder="COUNTRY">
+
+    <button onclick="interestByRegion()">Run</button>
+</div>
+
+<!-- RELATED QUERIES -->
+<div class="section">
+    <h2>Related Queries</h2>
+
+    <input id="rq_keyword" placeholder="tesla">
+
+    <button onclick="relatedQueries()">Run</button>
+</div>
+
+<!-- RELATED TOPICS -->
+<div class="section">
+    <h2>Related Topics</h2>
+
+    <input id="rt_keyword" placeholder="apple">
+
+    <button onclick="relatedTopics()">Run</button>
+</div>
+
+<!-- TRENDING NOW -->
+<div class="section">
+    <h2>Trending Now</h2>
+
+    <input id="tn_geo" placeholder="US">
+
+    <button onclick="trendingNow()">Run</button>
+</div>
+
+<!-- TRENDING NOW RSS -->
+<div class="section">
+    <h2>Trending Now (RSS)</h2>
+
+    <input id="tnrss_geo" placeholder="US">
+
+    <button onclick="trendingNowRSS()">Run</button>
+</div>
+
+<!-- TRENDING NEWS BY IDS -->
+<div class="section">
+    <h2>Trending News by IDs</h2>
+
+    <input id="news_ids" placeholder="comma-separated tokens">
+    <input id="news_max" value="3">
+
+    <button onclick="trendNewsByIds()">Run</button>
+</div>
+
+<!-- SHOWCASE TIMELINE -->
+<div class="section">
+    <h2>Trending Showcase Timeline</h2>
+
+    <input id="tst_keywords" placeholder="bitcoin, dogecoin">
+    <input id="tst_timeframe" value="now 7-d">
+
+    <button onclick="showcaseTimeline()">Run</button>
+</div>
+
+<!-- CATEGORIES -->
+<div class="section">
+    <h2>Categories</h2>
+
+    <input id="cat_find" placeholder="search text">
+
+    <button onclick="getCategories()">Run</button>
+</div>
+
+<!-- GEO -->
+<div class="section">
+    <h2>Geo</h2>
+
+    <input id="geo_find" placeholder="search text">
+
+    <button onclick="getGeo()">Run</button>
+</div>
+
+<!-- HISTORY -->
+<div class="section">
+    <h2>History</h2>
+
+    <button onclick="getHistory()">Load History</button>
+</div>
+
+<!-- COMPARISONS -->
+<div class="section">
+    <h2>Comparison Jobs</h2>
+
+    <textarea id="comp_keywords" placeholder='["bitcoin","ethereum"]'></textarea>
+    <input id="comp_geo" placeholder="US">
+    <input id="comp_category" placeholder="optional">
+    <input id="comp_timeframe" value="now 7-d">
+
+    <button onclick="createComparison()">Create Comparison Job</button>
+    <button onclick="listComparisons()">List Jobs</button>
+
+    <input id="comp_id" placeholder="Comparison ID">
+    <button onclick="getComparison()">Get Job</button>
+    <button onclick="deleteComparison()">Delete Job</button>
+</div>
+
+<!-- EXPORT -->
+<div class="section">
+    <h2>Export</h2>
+
+    <textarea id="export_keywords" placeholder='["bitcoin","ethereum"]'></textarea>
+    <input id="export_geo" placeholder="US">
+    <input id="export_category" placeholder="0">
+    <input id="export_timeframe" value="now 7-d">
+
+    <button onclick="createExport()">Create Export</button>
+
+    <input id="export_id" placeholder="Export ID">
+    <button onclick="getExportStatus()">Check Export Status</button>
+</div>
+
+<!-- RESULTS -->
+<h2>Response</h2>
+<pre id="result">Waiting...</pre>
+
+<script>
+
+    const API = "/api/v1";   // relative prefix
+
+    function showResult(data) {
+        document.getElementById("result").textContent =
+            typeof data === "string" ? data : JSON.stringify(data, null, 2);
+    }
+
+    /* -----------------------------
+       API CALL HELPERS
+    --------------------------------*/
+
+    async function post(url, body) {
+        const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+        return res.json();
+    }
+
+    async function get(url) {
+        const res = await fetch(url);
+        return res.json();
+    }
+
+    async function del(url) {
+        const res = await fetch(url, { method: "DELETE" });
+        return res.json();
+    }
+
+    /* ---------------------------------
+       ENDPOINT FUNCTIONS
+    ----------------------------------*/
+
+    async function interestOverTime() {
+        const body = {
+            keywords: document.getElementById("iot_keywords").value.split(",").map(x => x.trim()),
+            geo: document.getElementById("iot_geo").value || null,
+            category: document.getElementById("iot_cat").value || null,
+            timeframe: document.getElementById("iot_timeframe").value || null
+        };
+        showResult(await post(`${API}/interest_over_time`, body));
+    }
+
+    async function interestByRegion() {
+        const body = {
+            keyword: document.getElementById("ibr_keyword").value,
+            geo: document.getElementById("ibr_geo").value,
+            resolution: document.getElementById("ibr_res").value
+        };
+        showResult(await post(`${API}/interest_by_region`, body));
+    }
+
+    async function relatedQueries() {
+        const body = { keyword: document.getElementById("rq_keyword").value };
+        showResult(await post(`${API}/related_queries`, body));
+    }
+
+    async function relatedTopics() {
+        const body = { keyword: document.getElementById("rt_keyword").value };
+        showResult(await post(`${API}/related_topics`, body));
+    }
+
+    async function trendingNow() {
+        const body = { geo: document.getElementById("tn_geo").value };
+        showResult(await post(`${API}/trending_now`, body));
+    }
+
+    async function trendingNowRSS() {
+        const body = { geo: document.getElementById("tnrss_geo").value };
+        showResult(await post(`${API}/trending_now_by_rss`, body));
+    }
+
+    async function trendNewsByIds() {
+        const body = {
+            ids: document.getElementById("news_ids").value.split(",").map(x => x.trim()),
+            max: parseInt(document.getElementById("news_max").value)
+        };
+        showResult(await post(`${API}/trending_now_news_by_ids`, body));
+    }
+
+    async function showcaseTimeline() {
+        const body = {
+            keywords: document.getElementById("tst_keywords").value.split(",").map(x => x.trim()),
+            timeframe: document.getElementById("tst_timeframe").value
+        };
+        showResult(await post(`${API}/trending_now_showcase_timeline`, body));
+    }
+
+    async function getCategories() {
+        const q = document.getElementById("cat_find").value;
+        showResult(await get(`${API}/categories?text=${encodeURIComponent(q)}`));
+    }
+
+    async function getGeo() {
+        const q = document.getElementById("geo_find").value;
+        showResult(await get(`${API}/geo?text=${encodeURIComponent(q)}`));
+    }
+
+    async function getHistory() {
+        showResult(await get(`${API}/history`));
+    }
+
+    /* COMPARISONS */
+
+    async function createComparison() {
+        const body = {
+            keywords: JSON.parse(document.getElementById("comp_keywords").value),
+            geo: document.getElementById("comp_geo").value,
+            category: document.getElementById("comp_category").value || null,
+            timeframe: document.getElementById("comp_timeframe").value
+        };
+        showResult(await post(`${API}/comparisons`, body));
+    }
+
+    async function listComparisons() {
+        showResult(await get(`${API}/comparisons`));
+    }
+
+    async function getComparison() {
+        const id = document.getElementById("comp_id").value;
+        showResult(await get(`${API}/comparisons/${id}`));
+    }
+
+    async function deleteComparison() {
+        const id = document.getElementById("comp_id").value;
+        showResult(await del(`${API}/comparisons/${id}`));
+    }
+
+    /* EXPORT */
+
+    async function createExport() {
+        const body = {
+            keywords: JSON.parse(document.getElementById("export_keywords").value),
+            geo: document.getElementById("export_geo").value,
+            category: document.getElementById("export_category").value,
+            timeframe: document.getElementById("export_timeframe").value
+        };
+        showResult(await post(`${API}/export`, body));
+    }
+
+    async function getExportStatus() {
+        const id = document.getElementById("export_id").value;
+        showResult(await get(`${API}/export/${id}`));
+    }
+
+</script>
+
+</body>
+</html>
