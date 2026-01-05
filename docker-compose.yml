@@ -6,6 +6,7 @@ services:
     image: izdrail/trending.izdrail.com:latest
     restart: always
     ports:
-      - "1099:1099"   # Backend service port
+      - "1099:1099" # Backend service port
     volumes:
-      - .:/home/trending/
+      - ./static:/app/static
+      - ./main.py:/app/main.py

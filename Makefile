@@ -13,3 +13,6 @@ ssh:
 	docker exec -it trending.izdrail.com /bin/zsh
 publish:
 	docker push izdrail/trending.izdrail.com:latest
+
+prod:
+	docker-compose up -d --build --remove-orphans

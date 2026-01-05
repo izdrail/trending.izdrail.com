@@ -5,7 +5,7 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.staticfiles import StaticFiles
 from typing import List, Optional, Dict, Any, Union
 from trendspy import Trends, BatchPeriod
-from sqlalchemy import Column, Integer, String, DateTime, JSON, create_engine, Float, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, DateTime, JSON, create_engine, Float, ForeignKey, Text, text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session, relationship
 from sqlalchemy.sql import func
@@ -19,6 +19,9 @@ from functools import lru_cache
 import pandas as pd
 import uuid
 from pathlib import Path
+from textblob import TextBlob
+from collections import Counter
+import re
 
 from fastapi_versioning import VersionedFastAPI, version
 from cachetools import TTLCache
@@ -135,6 +138,13 @@ class ApiVersionInfo(BaseModel):
     version: str
     release_date: str
     changes: List[str]
+
+class TrendAnalysisResult(BaseModel):
+    keyword: str
+    sentiment: Dict[str, float]
+    common_words: List[Dict[str, Any]]
+    top_queries_analysis: List[Dict[str, Any]]
+    rising_queries_analysis: List[Dict[str, Any]]
 
 # ----- DEPENDENCIES -----
 def get_db():
@@ -334,11 +344,19 @@ async def process_export(db: Session, export_id: int, query_type: str, params: d
 # ----- API ROUTES -----
 @app.get("/", include_in_schema=False)
 def read_root():
-    return {
-        "message": "Welcome to TrendsPy API",
-        "docs_url": "/docs",
-        "version": settings.APP_VERSION
-    }
+    """Serve the UI from static files"""
+    ui_file = static_dir / "index.html"
+
+    if not ui_file.exists():
+        return JSONResponse(
+            status_code=404,
+            content={
+                "error": "UI file not found",
+                "message": "Please create static/index.html file."
+            }
+        )
+
+    return FileResponse(ui_file)
 
 @app.get("/api/v1/version")
 @version(1)
@@ -529,6 +547,91 @@ async def related_topics_v1(
         return result
     except Exception as e:
         logger.exception("related_topics_v1 failed")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/v1/analyze_trends")
+@version(1)
+async def analyze_trends_v1(
+    request: Request,
+    keyword: str = Query(..., description="Keyword to analyze")
+):
+    """Analyze sentiment and themes of related queries using NLTK/TextBlob"""
+    await check_rate_limit(request)
+    
+    tr = get_trends_client()
+    cache_key_str = cache_key("analyze_trends", keyword)
+    
+    if cache_key_str in request_cache:
+        logger.info(f"Cache hit for {cache_key_str}")
+        return request_cache[cache_key_str]
+    
+    try:
+        # Fetch related queries
+        related = tr.related_queries(keyword)
+        if not related or keyword not in related:
+            raise HTTPException(status_code=404, detail="No related queries found")
+            
+        data = related[keyword]
+        top_df = data.get('top')
+        rising_df = data.get('rising')
+        
+        all_text = []
+        top_analysis = []
+        rising_analysis = []
+        
+        # Analyze Top Queries
+        if top_df is not None:
+            for _, row in top_df.iterrows():
+                query_text = row['query']
+                all_text.append(query_text)
+                blob = TextBlob(query_text)
+                top_analysis.append({
+                    "query": query_text,
+                    "value": row['value'],
+                    "sentiment": blob.sentiment.polarity,
+                    "subjectivity": blob.sentiment.subjectivity
+                })
+                
+        # Analyze Rising Queries
+        if rising_df is not None:
+            for _, row in rising_df.iterrows():
+                query_text = row['query']
+                all_text.append(query_text)
+                blob = TextBlob(query_text)
+                rising_analysis.append({
+                    "query": query_text,
+                    "value": row['value'],
+                    "sentiment": blob.sentiment.polarity,
+                    "subjectivity": blob.sentiment.subjectivity
+                })
+        
+        # Overall Analysis
+        full_text = " ".join(all_text)
+        blob = TextBlob(full_text)
+        
+        # Common Words (excluding basic stopwords)
+        # Note: We rely on NLTK/TextBlob for some stopword handling, but let's do a simple manual filter too
+        words = re.findall(r'\b[a-z]{3,}\b', full_text.lower())
+        stopwords = {'the', 'and', 'for', 'with', 'that', 'this', 'from', 'what', 'how', 'why', 'who', 'when', 'where', 'top', 'best', 'vs'}
+        filtered_words = [w for w in words if w not in stopwords and w != keyword.lower()]
+        common = [{"word": w, "count": c} for w, c in Counter(filtered_words).most_common(20)]
+        
+        result = {
+            "keyword": keyword,
+            "sentiment": {
+                "polarity": blob.sentiment.polarity,
+                "subjectivity": blob.sentiment.subjectivity
+            },
+            "common_words": common,
+            "top_queries_analysis": top_analysis,
+            "rising_queries_analysis": rising_analysis
+        }
+        
+        request_cache[cache_key_str] = result
+        return result
+        
+    except Exception as e:
+        logger.exception("analyze_trends_v1 failed")
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/v1/trending_now")

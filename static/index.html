@@ -1,704 +1,1724 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TrendsPy API UI</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TrendsPy API - Modern Dashboard</title>
 
-    <!-- Tailwind CSS via CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet">
 
-    <!-- Vue 3 via CDN -->
-    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <!-- Vue 3 -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
 
-    <style>
-        /* Optional: smooth transitions & better scroll */
-        .fade-enter-active, .fade-leave-active { transition: opacity 0.2s; }
-        .fade-enter-from, .fade-leave-to { opacity: 0; }
-        body { overscroll-behavior-y: contain; }
-    </style>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <style>
+    :root {
+      /* Colors */
+      --color-bg-primary: #0a0a0f;
+      --color-bg-secondary: #1a1a2e;
+      --color-bg-tertiary: #16213e;
+      --color-surface: rgba(255, 255, 255, 0.05);
+      --color-surface-hover: rgba(255, 255, 255, 0.08);
+
+      /* Gradients */
+      --gradient-primary: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+      --gradient-accent: linear-gradient(135deg, #06b6d4 0%, #14b8a6 100%);
+      --gradient-bg: linear-gradient(180deg, #0a0a0f 0%, #1a1a2e 100%);
+
+      /* Text */
+      --color-text-primary: #ffffff;
+      --color-text-secondary: #a0aec0;
+      --color-text-muted: #718096;
+
+      /* Accent Colors */
+      --color-primary: #6366f1;
+      --color-primary-light: #8b5cf6;
+      --color-accent: #06b6d4;
+      --color-accent-light: #14b8a6;
+      --color-success: #10b981;
+      --color-warning: #f59e0b;
+      --color-error: #ef4444;
+
+      /* Spacing */
+      --spacing-xs: 0.25rem;
+      --spacing-sm: 0.5rem;
+      --spacing-md: 1rem;
+      --spacing-lg: 1.5rem;
+      --spacing-xl: 2rem;
+      --spacing-2xl: 3rem;
+
+      /* Border Radius */
+      --radius-sm: 0.375rem;
+      --radius-md: 0.5rem;
+      --radius-lg: 0.75rem;
+      --radius-xl: 1rem;
+
+      /* Shadows */
+      --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+      --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+      --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.3);
+      --shadow-glow: 0 0 20px rgba(99, 102, 241, 0.3);
+
+      /* Typography */
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', 'Courier New', monospace;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--gradient-bg);
+      color: var(--color-text-primary);
+      line-height: 1.6;
+      min-height: 100vh;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* Background Animation */
+    body::before {
+      content: '';
+      position: fixed;
+      top: -50%;
+      left: -50%;
+      width: 200%;
+      height: 200%;
+      background: radial-gradient(circle, rgba(99, 102, 241, 0.1) 0%, transparent 50%);
+      animation: rotate 30s linear infinite;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    @keyframes rotate {
+      from {
+        transform: rotate(0deg);
+      }
+
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    #app {
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Glass Card */
+    .glass-card {
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: var(--radius-lg);
+      padding: var(--spacing-lg);
+      box-shadow: var(--shadow-lg);
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .glass-card:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.2);
+      transform: translateY(-2px);
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.4);
+    }
+
+    /* Container */
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 0 var(--spacing-lg);
+    }
+
+    /* Header */
+    .header {
+      background: rgba(10, 10, 15, 0.8);
+      backdrop-filter: blur(20px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      padding: var(--spacing-lg) 0;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .header-content {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .header-title {
+      font-size: 1.75rem;
+      font-weight: 700;
+      background: var(--gradient-primary);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .header-meta {
+      font-size: 0.875rem;
+      color: var(--color-text-secondary);
+    }
+
+    /* Tabs */
+    .tabs {
+      background: rgba(10, 10, 15, 0.6);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      padding: var(--spacing-md) 0;
+      position: sticky;
+      top: 73px;
+      z-index: 99;
+    }
+
+    .tabs-list {
+      display: flex;
+      gap: var(--spacing-xs);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .tabs-list::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tab-button {
+      padding: var(--spacing-sm) var(--spacing-lg);
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: var(--radius-md);
+      color: var(--color-text-secondary);
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .tab-button:hover {
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--color-text-primary);
+    }
+
+    .tab-button.active {
+      background: var(--gradient-primary);
+      color: white;
+      border-color: rgba(255, 255, 255, 0.2);
+      box-shadow: var(--shadow-glow);
+    }
+
+    /* Main Content */
+    .main-content {
+      padding: var(--spacing-2xl) 0;
+      min-height: calc(100vh - 200px);
+    }
+
+    /* Grid Layouts */
+    .grid {
+      display: grid;
+      gap: var(--spacing-lg);
+    }
+
+    .grid-2 {
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    }
+
+    .grid-3 {
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    }
+
+    /* Stat Card */
+    .stat-card {
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: var(--radius-lg);
+      padding: var(--spacing-lg);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .stat-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: var(--gradient-primary);
+    }
+
+    .stat-value {
+      font-size: 2.5rem;
+      font-weight: 700;
+      background: var(--gradient-accent);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: var(--spacing-xs);
+    }
+
+    .stat-label {
+      font-size: 0.875rem;
+      color: var(--color-text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    /* Form Elements */
+    .form-group {
+      margin-bottom: var(--spacing-lg);
+    }
+
+    .form-label {
+      display: block;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--color-text-secondary);
+      margin-bottom: var(--spacing-sm);
+    }
+
+    .form-input,
+    .form-select,
+    .form-textarea {
+      width: 100%;
+      padding: var(--spacing-sm) var(--spacing-md);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: var(--radius-md);
+      color: var(--color-text-primary);
+      font-family: var(--font-sans);
+      font-size: 0.875rem;
+      transition: all 0.2s ease;
+    }
+
+    .form-input:focus,
+    .form-select:focus,
+    .form-textarea:focus {
+      outline: none;
+      background: rgba(255, 255, 255, 0.08);
+      border-color: var(--color-primary);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+    }
+
+    .form-input::placeholder {
+      color: var(--color-text-muted);
+    }
+
+    .form-textarea {
+      font-family: var(--font-mono);
+      resize: vertical;
+      min-height: 100px;
+    }
+
+    /* Buttons */
+    .btn {
+      padding: var(--spacing-sm) var(--spacing-lg);
+      border: none;
+      border-radius: var(--radius-md);
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--spacing-sm);
+    }
+
+    .btn-primary {
+      background: var(--gradient-primary);
+      color: white;
+      box-shadow: var(--shadow-md);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-glow);
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--color-text-primary);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.15);
+    }
+
+    .btn-danger {
+      background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+      color: white;
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Table */
+    .table-container {
+      overflow-x: auto;
+      border-radius: var(--radius-lg);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.875rem;
+    }
+
+    .table thead {
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .table th {
+      padding: var(--spacing-md);
+      text-align: left;
+      font-weight: 600;
+      color: var(--color-text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      font-size: 0.75rem;
+    }
+
+    .table td {
+      padding: var(--spacing-md);
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .table tbody tr {
+      transition: background 0.2s ease;
+    }
+
+    .table tbody tr:hover {
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .table-mono {
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+    }
+
+    /* Status Badge */
+    .badge {
+      display: inline-block;
+      padding: var(--spacing-xs) var(--spacing-sm);
+      border-radius: var(--radius-sm);
+      font-size: 0.75rem;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .badge-success {
+      background: rgba(16, 185, 129, 0.2);
+      color: var(--color-success);
+    }
+
+    .badge-warning {
+      background: rgba(245, 158, 11, 0.2);
+      color: var(--color-warning);
+    }
+
+    .badge-error {
+      background: rgba(239, 68, 68, 0.2);
+      color: var(--color-error);
+    }
+
+    .badge-info {
+      background: rgba(6, 182, 212, 0.2);
+      color: var(--color-accent);
+    }
+
+    /* Loading Spinner */
+    .spinner {
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      border-top-color: var(--color-primary);
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    .loading-screen {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: var(--spacing-md);
+    }
+
+    .loading-spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid rgba(255, 255, 255, 0.3);
+      border-top-color: var(--color-primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    /* Modal */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.8);
+      backdrop-filter: blur(5px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: var(--spacing-lg);
+      z-index: 1000;
+      animation: fadeIn 0.2s ease;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+      }
+
+      to {
+        opacity: 1;
+      }
+    }
+
+    .modal {
+      background: var(--color-bg-secondary);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: var(--radius-xl);
+      max-width: 800px;
+      width: 100%;
+      max-height: 90vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      animation: slideUp 0.3s ease;
+    }
+
+    @keyframes slideUp {
+      from {
+        opacity: 0;
+        transform: translateY(20px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .modal-header {
+      padding: var(--spacing-lg);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .modal-title {
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+
+    .modal-close {
+      background: transparent;
+      border: none;
+      color: var(--color-text-secondary);
+      font-size: 1.5rem;
+      cursor: pointer;
+      padding: 0;
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--radius-sm);
+      transition: all 0.2s ease;
+    }
+
+    .modal-close:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--color-text-primary);
+    }
+
+    .modal-body {
+      padding: var(--spacing-lg);
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    .modal-footer {
+      padding: var(--spacing-lg);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      justify-content: flex-end;
+      gap: var(--spacing-md);
+    }
+
+    /* Alert */
+    .alert {
+      padding: var(--spacing-md);
+      border-radius: var(--radius-md);
+      border-left: 4px solid;
+      margin-bottom: var(--spacing-lg);
+    }
+
+    .alert-error {
+      background: rgba(239, 68, 68, 0.1);
+      border-color: var(--color-error);
+      color: #fca5a5;
+    }
+
+    .alert-success {
+      background: rgba(16, 185, 129, 0.1);
+      border-color: var(--color-success);
+      color: #6ee7b7;
+    }
+
+    /* Chart Container */
+    .chart-container {
+      position: relative;
+      height: 300px;
+      margin-top: var(--spacing-lg);
+    }
+
+    /* Empty State */
+    .empty-state {
+      text-align: center;
+      padding: var(--spacing-2xl);
+      color: var(--color-text-muted);
+    }
+
+    .empty-state-icon {
+      font-size: 3rem;
+      margin-bottom: var(--spacing-md);
+      opacity: 0.5;
+    }
+
+    /* Utility Classes */
+    .flex {
+      display: flex;
+    }
+
+    .flex-col {
+      flex-direction: column;
+    }
+
+    .items-center {
+      align-items: center;
+    }
+
+    .justify-between {
+      justify-content: space-between;
+    }
+
+    .gap-sm {
+      gap: var(--spacing-sm);
+    }
+
+    .gap-md {
+      gap: var(--spacing-md);
+    }
+
+    .gap-lg {
+      gap: var(--spacing-lg);
+    }
+
+    .mt-sm {
+      margin-top: var(--spacing-sm);
+    }
+
+    .mt-md {
+      margin-top: var(--spacing-md);
+    }
+
+    .mt-lg {
+      margin-top: var(--spacing-lg);
+    }
+
+    .mb-sm {
+      margin-bottom: var(--spacing-sm);
+    }
+
+    .mb-md {
+      margin-bottom: var(--spacing-md);
+    }
+
+    .mb-lg {
+      margin-bottom: var(--spacing-lg);
+    }
+
+    .text-center {
+      text-align: center;
+    }
+
+    .text-muted {
+      color: var(--color-text-muted);
+    }
+
+    .text-secondary {
+      color: var(--color-text-secondary);
+    }
+
+    .text-sm {
+      font-size: 0.875rem;
+    }
+
+    .text-xs {
+      font-size: 0.75rem;
+    }
+
+    .font-mono {
+      font-family: var(--font-mono);
+    }
+
+    .font-bold {
+      font-weight: 700;
+    }
+
+    .font-semibold {
+      font-weight: 600;
+    }
+
+    /* Responsive */
+    @media (max-width: 768px) {
+      .header-title {
+        font-size: 1.25rem;
+      }
+
+      .stat-value {
+        font-size: 2rem;
+      }
+
+      .tabs {
+        top: 65px;
+      }
+    }
+  </style>
 </head>
-<body class="bg-gray-50">
-<div id="app">
-    <!-- Loading spinner before Vue mounts -->
-    <div class="min-h-screen flex items-center justify-center">
-        <div class="text-center">
-            <div class="inline-block h-8 w-8 animate-spin rounded-full border-4 border-indigo-500 border-t-transparent"></div>
-            <p class="mt-2 text-gray-600">Loading TrendsPy UI...</p>
-        </div>
-    </div>
-</div>
 
-<script>
-    const { createApp, ref, onMounted, computed } = Vue;
+<body>
+  <div id="app">
+    <div class="loading-screen">
+      <div class="loading-spinner"></div>
+      <p class="text-secondary">Loading TrendsPy Dashboard...</p>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, onMounted, computed, watch, nextTick } = Vue;
 
     createApp({
-        setup() {
-            // ===== STATE =====
-            const activeTab = ref('overview');
-            const health = ref(null);
-            const versionInfo = ref(null);
-            const stats = ref(null);
-            const statsLoading = ref(false);
+      setup() {
+        // ===== STATE =====
+        const activeTab = ref('overview');
+        const health = ref(null);
+        const versionInfo = ref(null);
+        const stats = ref(null);
+        const statsLoading = ref(false);
 
-            // Interest Over Time
-            const iotForm = ref({
-                keywords: 'vue, react, svelte',
-                geo: '',
-                cat: '',
-                timeframe: 'now 7-d'
+        // Charts
+        const statsChart = ref(null);
+        const iotChart = ref(null);
+
+        // Interest Over Time
+        const iotForm = ref({
+          keywords: 'vue, react, svelte',
+          geo: '',
+          cat: '',
+          timeframe: 'now 7-d'
+        });
+        const iotLoading = ref(false);
+        const iotResult = ref(null);
+
+        // AI Analysis
+        const aiForm = ref({ keyword: 'artificial intelligence' });
+        const aiLoading = ref(false);
+        const aiResult = ref(null);
+
+        // Comparisons
+        const comparisons = ref([]);
+        const comparisonsLoading = ref(false);
+        const showCreateComparison = ref(false);
+        const currentComparison = ref(null);
+        const comparisonForm = ref({
+          title: '',
+          description: '',
+          keywords: '',
+          geo: '',
+          cat: '',
+          timeframe: 'now 7-d'
+        });
+        const comparisonLoading = ref(false);
+        const viewingComparison = ref(null);
+
+        // Exports
+        const exportForm = ref({
+          query_type: 'interest_over_time',
+          params: '{\n  "keywords": ["vue", "react"]\n}',
+          format: 'csv'
+        });
+        const exportLoading = ref(false);
+        const exports = ref([]);
+
+        // Cache
+        const adminApiKey = ref('');
+        const cacheClearing = ref(false);
+        const cacheMessage = ref('');
+
+        // ===== COMPUTED =====
+        const iotResultRows = computed(() => {
+          if (!iotResult.value || iotResult.value.error || !iotResult.value.date) return [];
+          const keys = Object.keys(iotResult.value).filter(k => k !== 'date');
+          return iotResult.value.date.map((date, idx) => {
+            const row = { date };
+            keys.forEach(k => { row[k] = iotResult.value[k]?.[idx] || 0; });
+            return row;
+          });
+        });
+
+        // ===== HELPERS =====
+        const API_BASE = 'http://localhost:1099/api/v1';
+
+        const showToast = (msg, type = 'info') => {
+          // Simple alert for now - could be enhanced with a toast component
+          alert(msg);
+        };
+
+        const apiFetch = async (url, options = {}) => {
+          try {
+            const res = await fetch(url, {
+              ...options,
+              headers: {
+                'Content-Type': 'application/json',
+                ...(options.headers || {})
+              }
             });
-            const iotLoading = ref(false);
-            const iotResult = ref(null);
+            if (!res.ok) {
+              const err = await res.json().catch(() => ({}));
+              throw new Error(err.detail || `HTTP ${res.status}`);
+            }
+            return await res.json();
+          } catch (e) {
+            console.error('API Error:', e);
+            throw e;
+          }
+        };
 
-            // Comparisons
-            const comparisons = ref([]);
-            const comparisonsLoading = ref(false);
-            const showCreateComparison = ref(false);
-            const currentComparison = ref(null);
-            const comparisonForm = ref({
-                title: '',
-                description: '',
-                keywords: '',
-                geo: '',
-                cat: '',
-                timeframe: 'now 7-d'
-            });
-            const comparisonLoading = ref(false);
-            const viewingComparison = ref(null);
+        // ===== CHARTS =====
+        const createStatsChart = () => {
+          const canvas = document.getElementById('statsChart');
+          if (!canvas || !stats.value) return;
 
-            // Exports
-            const exportForm = ref({
-                query_type: 'interest_over_time',
-                params: '{\n  "keywords": ["vue", "react"]\n}',
-                format: 'csv'
-            });
-            const exportLoading = ref(false);
-            const exports = ref([]);
-            const exportsLoading = ref(false);
+          const ctx = canvas.getContext('2d');
 
-            // Cache
-            const adminApiKey = ref('');
-            const cacheClearing = ref(false);
-            const cacheMessage = ref('');
+          if (statsChart.value) {
+            statsChart.value.destroy();
+          }
 
-            // ===== COMPUTED =====
-            const iotResultRows = computed(() => {
-                if (!iotResult.value || iotResult.value.error || !iotResult.value.date) return [];
-                const keys = Object.keys(iotResult.value).filter(k => k !== 'date');
-                return iotResult.value.date.map((date, idx) => {
-                    const row = { date };
-                    keys.forEach(k => { row[k] = iotResult.value[k]?.[idx] || 0; });
-                    return row;
-                });
-            });
+          const statusData = stats.value.requests_by_status || [];
+          const labels = statusData.map(s => `${s.status_code}`);
+          const data = statusData.map(s => s.count);
 
-            // ===== TABS =====
-            const tabs = [
-                { id: 'overview', label: 'Overview' },
-                { id: 'interest-over-time', label: 'Interest Over Time' },
-                { id: 'comparisons', label: 'Comparisons' },
-                { id: 'exports', label: 'Exports' },
-                { id: 'cache', label: 'Cache' }
+          statsChart.value = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+              labels: labels,
+              datasets: [{
+                data: data,
+                backgroundColor: [
+                  'rgba(16, 185, 129, 0.8)',
+                  'rgba(245, 158, 11, 0.8)',
+                  'rgba(239, 68, 68, 0.8)',
+                  'rgba(99, 102, 241, 0.8)',
+                ],
+                borderColor: 'rgba(255, 255, 255, 0.1)',
+                borderWidth: 2
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: {
+                  position: 'bottom',
+                  labels: {
+                    color: '#a0aec0',
+                    padding: 15,
+                    font: {
+                      family: 'Inter'
+                    }
+                  }
+                }
+              }
+            }
+          });
+        };
+
+        const createIotChart = () => {
+          const canvas = document.getElementById('iotChart');
+          if (!canvas || !iotResult.value || iotResult.value.error) return;
+
+          const ctx = canvas.getContext('2d');
+
+          if (iotChart.value) {
+            iotChart.value.destroy();
+          }
+
+          const keywords = Object.keys(iotResult.value).filter(k => k !== 'date');
+          const dates = iotResult.value.date || [];
+
+          const datasets = keywords.map((keyword, idx) => {
+            const colors = [
+              'rgba(99, 102, 241, 1)',
+              'rgba(6, 182, 212, 1)',
+              'rgba(16, 185, 129, 1)',
+              'rgba(245, 158, 11, 1)',
+              'rgba(239, 68, 68, 1)',
             ];
+            const color = colors[idx % colors.length];
 
-            // ===== HELPERS =====
-            const API_BASE = 'http://localhost:1099/api/v1';
-
-            const showError = (msg) => {
-                alert(`⚠️ Error: ${msg}`);
-            };
-
-            const apiFetch = async (url, options = {}) => {
-                try {
-                    const res = await fetch(url, {
-                        ...options,
-                        headers: {
-                            'Content-Type': 'application/json',
-                            ...(options.headers || {})
-                        }
-                    });
-                    if (!res.ok) {
-                        const err = await res.json().catch(() => ({}));
-                        throw new Error(err.detail || `HTTP ${res.status}`);
-                    }
-                    return await res.json();
-                } catch (e) {
-                    console.error('API Error:', e);
-                    throw e;
-                }
-            };
-
-            // ===== LIFECYCLE =====
-            onMounted(async () => {
-                await fetchHealth();
-                await fetchVersion();
-                await fetchStats();
-                await fetchComparisons();
-            });
-
-            // ===== API METHODS =====
-            const fetchHealth = async () => {
-                try {
-                    health.value = await apiFetch(`${API_BASE}/health`);
-                } catch (e) {
-                    health.value = { status: 'unhealthy', error: e.message };
-                }
-            };
-
-            const fetchVersion = async () => {
-                try {
-                    versionInfo.value = await apiFetch(`${API_BASE}/version`);
-                } catch (e) {
-                    console.warn('Version fetch failed');
-                }
-            };
-
-            const fetchStats = async () => {
-                statsLoading.value = true;
-                try {
-                    stats.value = await apiFetch(`${API_BASE}/stats`);
-                } catch (e) {
-                    console.warn('Stats fetch failed');
-                } finally {
-                    statsLoading.value = false;
-                }
-            };
-
-            const fetchInterestOverTime = async () => {
-                iotLoading.value = true;
-                iotResult.value = null;
-                try {
-                    const payload = {
-                        keywords: iotForm.value.keywords.split(',').map(k => k.trim()).filter(Boolean),
-                        geo: iotForm.value.geo || undefined,
-                        cat: iotForm.value.cat || undefined,
-                        timeframe: iotForm.value.timeframe
-                    };
-                    iotResult.value = await apiFetch(`${API_BASE}/interest_over_time`, {
-                        method: 'POST',
-                        body: JSON.stringify(payload)
-                    });
-                } catch (e) {
-                    iotResult.value = { error: e.message };
-                } finally {
-                    iotLoading.value = false;
-                }
-            };
-
-            const fetchComparisons = async () => {
-                comparisonsLoading.value = true;
-                try {
-                    const res = await apiFetch(`${API_BASE}/comparisons?limit=100`);
-                    comparisons.value = res.results || [];
-                } catch (e) {
-                    console.warn('Comparisons fetch failed');
-                } finally {
-                    comparisonsLoading.value = false;
-                }
-            };
-
-            const createComparison = async () => {
-                comparisonLoading.value = true;
-                try {
-                    const payload = {
-                        title: comparisonForm.value.title,
-                        description: comparisonForm.value.description || undefined,
-                        keywords: comparisonForm.value.keywords.split(',').map(k => k.trim()).filter(Boolean),
-                        geo: comparisonForm.value.geo || undefined,
-                        cat: comparisonForm.value.cat || undefined,
-                        timeframe: comparisonForm.value.timeframe
-                    };
-                    await apiFetch(`${API_BASE}/comparisons`, {
-                        method: 'POST',
-                        body: JSON.stringify(payload)
-                    });
-                    await fetchComparisons();
-                    showCreateComparison.value = false;
-                    comparisonForm.value = { title: '', description: '', keywords: '', geo: '', cat: '', timeframe: 'now 7-d' };
-                } catch (e) {
-                    showError(e.message);
-                } finally {
-                    comparisonLoading.value = false;
-                }
-            };
-
-            const viewComparison = async (id) => {
-                try {
-                    viewingComparison.value = await apiFetch(`${API_BASE}/comparisons/${id}`);
-                } catch (e) {
-                    showError(e.message);
-                }
-            };
-
-            const createExport = async () => {
-                exportLoading.value = true;
-                try {
-                    const payload = {
-                        query_type: exportForm.value.query_type,
-                        params: JSON.parse(exportForm.value.params),
-                        format: exportForm.value.format
-                    };
-                    const res = await apiFetch(`${API_BASE}/export`, {
-                        method: 'POST',
-                        body: JSON.stringify(payload)
-                    });
-                    alert(`✅ Export started! ID: ${res.id}\nCheck the Exports tab in a moment.`);
-                    // For demo: push local stub
-                    exports.value.unshift({
-                        id: res.id,
-                        query_type: payload.query_type,
-                        format: payload.format,
-                        status: 'pending',
-                        created_at: new Date().toISOString()
-                    });
-                } catch (e) {
-                    if (e.message.includes('JSON')) {
-                        showError('Invalid JSON in parameters. Check syntax.');
-                    } else {
-                        showError(e.message);
-                    }
-                } finally {
-                    exportLoading.value = false;
-                }
-            };
-
-            const clearCache = async () => {
-                if (!adminApiKey.value) {
-                    alert('🔑 Please enter the admin API key');
-                    return;
-                }
-                cacheClearing.value = true;
-                cacheMessage.value = '';
-                try {
-                    const res = await fetch(`${API_BASE}/cache`, {
-                        method: 'DELETE',
-                        headers: { 'X-API-Key': adminApiKey.value }
-                    });
-                    if (res.ok) {
-                        cacheMessage.value = '✅ Cache cleared successfully!';
-                        setTimeout(() => cacheMessage.value = '', 3000);
-                    } else {
-                        const err = await res.json().catch(() => ({}));
-                        throw new Error(err.detail || `HTTP ${res.status}`);
-                    }
-                } catch (e) {
-                    cacheMessage.value = `❌ ${e.message}`;
-                } finally {
-                    cacheClearing.value = false;
-                }
-            };
-
-            const exportResult = (format) => {
-                if (!iotResult.value || iotResult.value.error) return;
-                try {
-                    let dataStr;
-                    if (format === 'json') {
-                        dataStr = JSON.stringify(iotResult.value, null, 2);
-                    } else {
-                        // CSV
-                        const rows = iotResultRows.value;
-                        const headers = rows.length ? Object.keys(rows[0]) : [];
-                        const csvRows = rows.map(row =>
-                            headers.map(h => `"${String(row[h]).replace(/"/g, '""')}"`).join(',')
-                        );
-                        dataStr = [headers.join(','), ...csvRows].join('\n');
-                    }
-
-                    const blob = new Blob([dataStr], {
-                        type: format === 'csv' ? 'text/csv' : 'application/json'
-                    });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `trendspy_${new Date().toISOString().slice(0,10)}.${format}`;
-                    document.body.appendChild(a);
-                    a.click();
-                    setTimeout(() => {
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(url);
-                    }, 0);
-                } catch (e) {
-                    showError('Export failed: ' + e.message);
-                }
-            };
-
-            // ===== TEMPLATE =====
             return {
-                // State
-                activeTab, health, versionInfo, stats, statsLoading,
-                iotForm, iotLoading, iotResult, iotResultRows,
-                comparisons, comparisonsLoading,
-                showCreateComparison, currentComparison, comparisonForm, comparisonLoading, viewingComparison,
-                exportForm, exportLoading, exports,
-                adminApiKey, cacheClearing, cacheMessage,
-                tabs,
-
-                // Actions
-                fetchHealth, fetchVersion, fetchStats,
-                fetchInterestOverTime, createComparison, viewComparison,
-                createExport, clearCache, exportResult,
-
-                // Utils
-                showError
+              label: keyword,
+              data: iotResult.value[keyword] || [],
+              borderColor: color,
+              backgroundColor: color.replace('1)', '0.1)'),
+              borderWidth: 2,
+              tension: 0.4,
+              fill: true
             };
-        },
+          });
 
-        template: `
-        <div class="min-h-screen flex flex-col">
+          iotChart.value = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels: dates,
+              datasets: datasets
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              interaction: {
+                mode: 'index',
+                intersect: false,
+              },
+              plugins: {
+                legend: {
+                  position: 'top',
+                  labels: {
+                    color: '#a0aec0',
+                    padding: 15,
+                    font: {
+                      family: 'Inter'
+                    }
+                  }
+                }
+              },
+              scales: {
+                x: {
+                  ticks: {
+                    color: '#718096',
+                    font: {
+                      family: 'JetBrains Mono',
+                      size: 10
+                    }
+                  },
+                  grid: {
+                    color: 'rgba(255, 255, 255, 0.05)'
+                  }
+                },
+                y: {
+                  ticks: {
+                    color: '#718096',
+                    font: {
+                      family: 'Inter'
+                    }
+                  },
+                  grid: {
+                    color: 'rgba(255, 255, 255, 0.05)'
+                  }
+                }
+              }
+            }
+          });
+        };
+
+        // ===== LIFECYCLE =====
+        onMounted(async () => {
+          await fetchHealth();
+          await fetchVersion();
+          await fetchStats();
+          await fetchComparisons();
+        });
+
+        // Watch for stats changes to update chart
+        watch(stats, () => {
+          nextTick(() => {
+            createStatsChart();
+          });
+        });
+
+        // Watch for IoT result changes to update chart
+        watch(iotResult, () => {
+          nextTick(() => {
+            createIotChart();
+          });
+        });
+
+        // ===== API METHODS =====
+        const fetchHealth = async () => {
+          try {
+            health.value = await apiFetch(`${API_BASE}/health`);
+          } catch (e) {
+            health.value = { status: 'unhealthy', error: e.message };
+          }
+        };
+
+        const fetchVersion = async () => {
+          try {
+            versionInfo.value = await apiFetch(`${API_BASE}/version`);
+          } catch (e) {
+            console.warn('Version fetch failed');
+          }
+        };
+
+        const fetchStats = async () => {
+          statsLoading.value = true;
+          try {
+            stats.value = await apiFetch(`${API_BASE}/stats`);
+          } catch (e) {
+            console.warn('Stats fetch failed');
+          } finally {
+            statsLoading.value = false;
+          }
+        };
+
+        const fetchInterestOverTime = async () => {
+          iotLoading.value = true;
+          iotResult.value = null;
+          try {
+            const payload = {
+              keywords: iotForm.value.keywords.split(',').map(k => k.trim()).filter(Boolean),
+              geo: iotForm.value.geo || undefined,
+              cat: iotForm.value.cat || undefined,
+              timeframe: iotForm.value.timeframe
+            };
+            iotResult.value = await apiFetch(`${API_BASE}/interest_over_time`, {
+              method: 'POST',
+              body: JSON.stringify(payload)
+            });
+          } catch (e) {
+            iotResult.value = { error: e.message };
+          } finally {
+            iotLoading.value = false;
+          }
+        };
+
+        const fetchAiAnalysis = async () => {
+          aiLoading.value = true;
+          aiResult.value = null;
+          try {
+            // Use URLSearchParams for query parameters
+            const params = new URLSearchParams({ keyword: aiForm.value.keyword });
+            aiResult.value = await apiFetch(`${API_BASE}/analyze_trends?${params}`);
+          } catch (e) {
+            showToast(e.message, 'error');
+          } finally {
+            aiLoading.value = false;
+          }
+        };
+
+        const fetchComparisons = async () => {
+          comparisonsLoading.value = true;
+          try {
+            const res = await apiFetch(`${API_BASE}/comparisons?limit=100`);
+            comparisons.value = res.results || [];
+          } catch (e) {
+            console.warn('Comparisons fetch failed');
+          } finally {
+            comparisonsLoading.value = false;
+          }
+        };
+
+        const createComparison = async () => {
+          comparisonLoading.value = true;
+          try {
+            const payload = {
+              title: comparisonForm.value.title,
+              description: comparisonForm.value.description || undefined,
+              keywords: comparisonForm.value.keywords.split(',').map(k => k.trim()).filter(Boolean),
+              geo: comparisonForm.value.geo || undefined,
+              cat: comparisonForm.value.cat || undefined,
+              timeframe: comparisonForm.value.timeframe
+            };
+            await apiFetch(`${API_BASE}/comparisons`, {
+              method: 'POST',
+              body: JSON.stringify(payload)
+            });
+            await fetchComparisons();
+            showCreateComparison.value = false;
+            comparisonForm.value = { title: '', description: '', keywords: '', geo: '', cat: '', timeframe: 'now 7-d' };
+            showToast('Comparison created successfully!', 'success');
+          } catch (e) {
+            showToast(e.message, 'error');
+          } finally {
+            comparisonLoading.value = false;
+          }
+        };
+
+        const viewComparison = async (id) => {
+          try {
+            viewingComparison.value = await apiFetch(`${API_BASE}/comparisons/${id}`);
+          } catch (e) {
+            showToast(e.message, 'error');
+          }
+        };
+
+        const createExport = async () => {
+          exportLoading.value = true;
+          try {
+            const payload = {
+              query_type: exportForm.value.query_type,
+              params: JSON.parse(exportForm.value.params),
+              format: exportForm.value.format
+            };
+            const res = await apiFetch(`${API_BASE}/export`, {
+              method: 'POST',
+              body: JSON.stringify(payload)
+            });
+            showToast(`Export started! ID: ${res.id}`, 'success');
+            exports.value.unshift({
+              id: res.id,
+              query_type: payload.query_type,
+              format: payload.format,
+              status: 'pending',
+              created_at: new Date().toISOString()
+            });
+          } catch (e) {
+            if (e.message.includes('JSON')) {
+              showToast('Invalid JSON in parameters. Check syntax.', 'error');
+            } else {
+              showToast(e.message, 'error');
+            }
+          } finally {
+            exportLoading.value = false;
+          }
+        };
+
+        const clearCache = async () => {
+          if (!adminApiKey.value) {
+            showToast('Please enter the admin API key', 'error');
+            return;
+          }
+          cacheClearing.value = true;
+          cacheMessage.value = '';
+          try {
+            const res = await fetch(`${API_BASE}/cache`, {
+              method: 'DELETE',
+              headers: { 'X-API-Key': adminApiKey.value }
+            });
+            if (res.ok) {
+              cacheMessage.value = '✅ Cache cleared successfully!';
+              setTimeout(() => cacheMessage.value = '', 3000);
+            } else {
+              const err = await res.json().catch(() => ({}));
+              throw new Error(err.detail || `HTTP ${res.status}`);
+            }
+          } catch (e) {
+            cacheMessage.value = `❌ ${e.message}`;
+          } finally {
+            cacheClearing.value = false;
+          }
+        };
+
+        const exportResult = (format) => {
+          if (!iotResult.value || iotResult.value.error) return;
+          try {
+            let dataStr;
+            if (format === 'json') {
+              dataStr = JSON.stringify(iotResult.value, null, 2);
+            } else {
+              const rows = iotResultRows.value;
+              const headers = rows.length ? Object.keys(rows[0]) : [];
+              const csvRows = rows.map(row =>
+                headers.map(h => `"${String(row[h]).replace(/"/g, '""')}"`).join(',')
+              );
+              dataStr = [headers.join(','), ...csvRows].join('\n');
+            }
+
+            const blob = new Blob([dataStr], {
+              type: format === 'csv' ? 'text/csv' : 'application/json'
+            });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `trendspy_${new Date().toISOString().slice(0, 10)}.${format}`;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+              document.body.removeChild(a);
+              URL.revokeObjectURL(url);
+            }, 0);
+          } catch (e) {
+            showToast('Export failed: ' + e.message, 'error');
+          }
+        };
+
+        return {
+          activeTab, health, versionInfo, stats, statsLoading,
+          iotForm, iotLoading, iotResult, iotResultRows,
+          aiForm, aiLoading, aiResult,
+          comparisons, comparisonsLoading,
+          showCreateComparison, currentComparison, comparisonForm, comparisonLoading, viewingComparison,
+          exportForm, exportLoading, exports,
+          adminApiKey, cacheClearing, cacheMessage,
+          fetchHealth, fetchVersion, fetchStats,
+          fetchInterestOverTime, fetchAiAnalysis, createComparison, viewComparison,
+          createExport, clearCache, exportResult,
+          showToast
+        };
+      },
+
+      template: `
+        <div>
           <!-- Header -->
-          <header class="bg-indigo-700 text-white shadow-md">
-            <div class="container mx-auto px-4 py-4 flex justify-between items-center">
-              <h1 class="text-2xl font-bold">📈 TrendsPy API UI</h1>
-              <div class="text-sm opacity-90">
-                v{{ versionInfo?.version || '—' }} • {{ new Date().getFullYear() }}
+          <header class="header">
+            <div class="container header-content">
+              <h1 class="header-title">📈 TrendsPy API</h1>
+              <div class="header-meta">
+                v{{ versionInfo?.version || '—' }}
               </div>
             </div>
           </header>
 
           <!-- Tabs -->
-          <nav class="bg-white shadow-sm">
-            <div class="container mx-auto px-4">
-              <div class="flex space-x-1">
+          <nav class="tabs">
+            <div class="container">
+              <div class="tabs-list">
                 <button
-                  v-for="tab in tabs"
-                  :key="tab.id"
-                  @click="activeTab = tab.id"
-                  :class="[
-                    'px-4 py-3 font-medium text-sm rounded-t-lg transition',
-                    activeTab === tab.id
-                      ? 'bg-indigo-100 text-indigo-700 border-t border-l border-r border-gray-200'
-                      : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'
-                  ]"
+                  @click="activeTab = 'overview'"
+                  :class="['tab-button', { active: activeTab === 'overview' }]"
                 >
-                  {{ tab.label }}
+                  Overview
+                </button>
+                <button
+                  @click="activeTab = 'interest-over-time'"
+                  :class="['tab-button', { active: activeTab === 'interest-over-time' }]"
+                >
+                  Interest Over Time
+                </button>
+                <button
+                  @click="activeTab = 'ai-analysis'"
+                  :class="['tab-button', { active: activeTab === 'ai-analysis' }]"
+                >
+                  ✨ AI Analysis
+                </button>
+                <button
+                  @click="activeTab = 'comparisons'"
+                  :class="['tab-button', { active: activeTab === 'comparisons' }]"
+                >
+                  Comparisons
+                </button>
+                <button
+                  @click="activeTab = 'exports'"
+                  :class="['tab-button', { active: activeTab === 'exports' }]"
+                >
+                  Exports
+                </button>
+                <button
+                  @click="activeTab = 'cache'"
+                  :class="['tab-button', { active: activeTab === 'cache' }]"
+                >
+                  Cache
                 </button>
               </div>
             </div>
           </nav>
 
-          <!-- Main -->
-          <main class="container mx-auto px-4 py-6 flex-grow">
-            <!-- Overview -->
-            <div v-if="activeTab === 'overview'" class="space-y-6">
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div class="bg-white p-5 rounded-lg shadow">
-                  <h2 class="text-lg font-semibold mb-3 flex items-center">
-                    <span class="w-3 h-3 bg-green-500 rounded-full mr-2"></span>
-                    API Health
-                  </h2>
-                  <div v-if="health" class="space-y-2">
-                    <div class="flex justify-between">
-                      <span>Status:</span>
-                      <span :class="health.status === 'healthy' ? 'text-green-600' : 'text-red-600'">
-                        {{ health.status }}
-                      </span>
-                    </div>
-                    <div class="flex justify-between">
-                      <span>Database:</span>
-                      <span>{{ health.database || '—' }}</span>
-                    </div>
-                    <div class="flex justify-between">
-                      <span>TrendsPy:</span>
-                      <span>{{ health.trendspy_client || '—' }}</span>
-                    </div>
-                    <div class="text-xs text-gray-500 mt-2">
-                      Checked: {{ new Date(health.timestamp).toLocaleString() }}
-                    </div>
-                  </div>
-                  <div v-else class="text-gray-500">Loading...</div>
-                </div>
-
-                <div class="bg-white p-5 rounded-lg shadow">
-                  <h2 class="text-lg font-semibold mb-3">API Version</h2>
-                  <div v-if="versionInfo" class="space-y-1">
-                    <p><strong>v{{ versionInfo.version }}</strong></p>
-                    <p>{{ versionInfo.release_date }}</p>
-                    <ul class="list-disc pl-5 text-sm text-gray-700">
-                      <li v-for="(change, idx) in versionInfo.changes" :key="idx">{{ change }}</li>
-                    </ul>
-                  </div>
-                  <div v-else class="text-gray-500">Loading...</div>
-                </div>
-              </div>
-
-              <div class="bg-white p-5 rounded-lg shadow">
-                <h2 class="text-lg font-semibold mb-3">📊 API Stats (Last 7 Days)</h2>
-                <div v-if="statsLoading" class="text-center py-4">Loading...</div>
-                <div v-else-if="stats" class="space-y-4">
-                  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div class="bg-blue-50 p-4 rounded">
-                      <p class="text-2xl font-bold text-blue-700">{{ stats.total_requests }}</p>
-                      <p class="text-sm text-gray-600">Total Requests</p>
-                    </div>
-                    <div class="bg-green-50 p-4 rounded">
-                      <p class="text-2xl font-bold text-green-700">
-                        {{ stats.requests_by_status.find(s => s.status_code === 200)?.count || 0 }}
-                      </p>
-                      <p class="text-sm text-gray-600">200 OK</p>
-                    </div>
-                    <div class="bg-yellow-50 p-4 rounded">
-                      <p class="text-2xl font-bold text-yellow-700">
-                        {{ stats.requests_by_status.find(s => s.status_code === 429)?.count || 0 }}
-                      </p>
-                      <p class="text-sm text-gray-600">429 Rate Limited</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Interest Over Time -->
-            <div v-else-if="activeTab === 'interest-over-time'" class="space-y-6">
-              <div class="bg-white p-5 rounded-lg shadow">
-                <h2 class="text-xl font-bold mb-4">🔍 Interest Over Time</h2>
-                <form @submit.prevent="fetchInterestOverTime" class="space-y-4">
-                  <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Keywords (comma-separated)</label>
-                    <input
-                      v-model="iotForm.keywords"
-                      type="text"
-                      class="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                      placeholder="e.g. vue, react"
-                      required
-                    />
-                  </div>
-                  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div><label class="block text-sm mb-1">Geo (opt)</label>
-                      <input v-model="iotForm.geo" type="text" class="w-full px-3 py-2 border rounded" placeholder="US" />
-                    </div>
-                    <div><label class="block text-sm mb-1">Category (opt)</label>
-                      <input v-model="iotForm.cat" type="text" class="w-full px-3 py-2 border rounded" placeholder="31" />
-                    </div>
-                    <div><label class="block text-sm mb-1">Timeframe</label>
-                      <select v-model="iotForm.timeframe" class="w-full px-3 py-2 border rounded">
-                        <option value="now 1-H">Past hour</option>
-                        <option value="now 4-H">Past 4h</option>
-                        <option value="now 1-d">Past day</option>
-                        <option value="now 7-d">Past 7d</option>
-                        <option value="today 1-m">Past 30d</option>
-                        <option value="today 3-m">Past 90d</option>
-                        <option value="today 12-m">Past year</option>
-                        <option value="all">All time</option>
-                      </select>
-                    </div>
-                  </div>
-                  <button
-                    type="submit"
-                    :disabled="iotLoading"
-                    class="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 disabled:opacity-50"
-                  >
-                    {{ iotLoading ? 'Fetching...' : 'Fetch Data' }}
-                  </button>
-                </form>
-              </div>
-
-              <div v-if="iotResult" class="bg-white p-5 rounded-lg shadow overflow-auto">
-                <h3 class="font-semibold mb-3">Results</h3>
-                <div v-if="iotResult.error" class="text-red-600 p-2 bg-red-50 rounded">{{ iotResult.error }}</div>
-                <div v-else class="overflow-x-auto">
-                  <table class="min-w-full text-sm">
-                    <thead class="bg-gray-100">
-                      <tr>
-                        <th class="px-3 py-2 text-left">Date</th>
-                        <th v-for="kw in Object.keys(iotResult).filter(k => k !== 'date')" :key="kw" class="px-3 py-2 text-right">{{ kw }}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="(row, idx) in iotResultRows" :key="idx" class="border-t hover:bg-gray-50">
-                        <td class="px-3 py-2 font-mono">{{ row.date }}</td>
-                        <td v-for="kw in Object.keys(iotResult).filter(k => k !== 'date')" :key="kw" class="px-3 py-2 text-right">{{ row[kw] }}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                <div class="mt-4 flex space-x-2">
-                  <button @click="exportResult('csv')" class="px-3 py-1 bg-gray-200 rounded text-sm hover:bg-gray-300">Export CSV</button>
-                  <button @click="exportResult('json')" class="px-3 py-1 bg-gray-200 rounded text-sm hover:bg-gray-300">Export JSON</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Comparisons -->
-            <div v-else-if="activeTab === 'comparisons'" class="space-y-6">
-              <div class="bg-white p-5 rounded-lg shadow">
-                <h2 class="text-xl font-bold mb-4">📊 Keyword Comparisons</h2>
-                <button @click="showCreateComparison = true" class="mb-4 px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700">
-                  + Create Comparison
-                </button>
-
-                <div v-if="comparisonsLoading" class="text-center py-4">Loading...</div>
-                <div v-else class="space-y-4">
-                  <div v-for="comp in comparisons" :key="comp.id" class="border rounded-lg p-4 hover:bg-gray-50">
-                    <div class="flex justify-between">
-                      <div>
-                        <h3 class="font-bold">{{ comp.title }}</h3>
-                        <p class="text-sm text-gray-600">Keywords: {{ comp.keywords.join(', ') }}</p>
+          <!-- Main Content -->
+          <main class="main-content">
+            <div class="container">
+              <!-- Overview Tab -->
+              <div v-if="activeTab === 'overview'" class="grid gap-lg">
+                <!-- Health & Version -->
+                <div class="grid grid-2">
+                  <div class="glass-card">
+                    <h2 class="font-semibold mb-md">🏥 API Health</h2>
+                    <div v-if="health" class="flex flex-col gap-sm">
+                      <div class="flex justify-between">
+                        <span class="text-secondary">Status:</span>
+                        <span :class="health.status === 'healthy' ? 'badge-success' : 'badge-error'" class="badge">
+                          {{ health.status }}
+                        </span>
                       </div>
-                      <div class="space-x-2">
-                        <button @click="viewComparison(comp.id)" class="text-indigo-600 text-sm">View</button>
-                        <button @click="showCreateComparison = true; currentComparison = comp; Object.assign(comparisonForm, { title: comp.title, description: comp.description || '', keywords: comp.keywords.join(', '), geo: comp.geo || '', cat: comp.cat || '', timeframe: comp.timeframe })" class="text-blue-600 text-sm">Edit</button>
+                      <div class="flex justify-between">
+                        <span class="text-secondary">Database:</span>
+                        <span>{{ health.database || '—' }}</span>
+                      </div>
+                      <div class="flex justify-between">
+                        <span class="text-secondary">TrendsPy:</span>
+                        <span>{{ health.trendspy_client || '—' }}</span>
+                      </div>
+                      <div class="text-xs text-muted mt-sm">
+                        {{ new Date(health.timestamp).toLocaleString() }}
                       </div>
                     </div>
+                    <div v-else class="text-muted">Loading...</div>
                   </div>
-                  <div v-if="comparisons.length === 0" class="text-gray-500 py-4 text-center">No comparisons yet.</div>
+
+                  <div class="glass-card">
+                    <h2 class="font-semibold mb-md">📦 Version Info</h2>
+                    <div v-if="versionInfo" class="flex flex-col gap-sm">
+                      <p class="font-bold">v{{ versionInfo.version }}</p>
+                      <p class="text-sm text-secondary">{{ versionInfo.release_date }}</p>
+                      <ul class="text-sm text-secondary" style="list-style: disc; padding-left: 1.25rem;">
+                        <li v-for="(change, idx) in versionInfo.changes" :key="idx">{{ change }}</li>
+                      </ul>
+                    </div>
+                    <div v-else class="text-muted">Loading...</div>
+                  </div>
+                </div>
+
+                <!-- Stats -->
+                <div class="glass-card">
+                  <h2 class="font-semibold mb-lg">📊 API Statistics (Last 7 Days)</h2>
+                  <div v-if="statsLoading" class="text-center">
+                    <div class="spinner"></div>
+                  </div>
+                  <div v-else-if="stats">
+                    <div class="grid grid-3 mb-lg">
+                      <div class="stat-card">
+                        <div class="stat-value">{{ stats.total_requests }}</div>
+                        <div class="stat-label">Total Requests</div>
+                      </div>
+                      <div class="stat-card">
+                        <div class="stat-value">
+                          {{ stats.requests_by_status.find(s => s.status_code === 200)?.count || 0 }}
+                        </div>
+                        <div class="stat-label">Successful (200)</div>
+                      </div>
+                      <div class="stat-card">
+                        <div class="stat-value">
+                          {{ stats.requests_by_status.find(s => s.status_code === 429)?.count || 0 }}
+                        </div>
+                        <div class="stat-label">Rate Limited (429)</div>
+                      </div>
+                    </div>
+                    <div class="chart-container">
+                      <canvas id="statsChart"></canvas>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <!-- Exports -->
-            <div v-else-if="activeTab === 'exports'" class="space-y-6">
-              <div class="bg-white p-5 rounded-lg shadow">
-                <h2 class="text-xl font-bold mb-4">📥 Data Exports</h2>
-                <form @submit.prevent="createExport" class="space-y-4">
-                  <div>
-                    <label class="block text-sm font-medium mb-1">Query Type</label>
-                    <select v-model="exportForm.query_type" class="w-full px-3 py-2 border rounded">
-                      <option value="interest_over_time">Interest Over Time</option>
-                      <option value="interest_by_region">Interest By Region</option>
-                      <option value="related_queries">Related Queries</option>
-                      <option value="related_topics">Related Topics</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="block text-sm font-medium mb-1">Parameters (JSON)</label>
-                    <textarea v-model="exportForm.params" class="w-full px-3 py-2 border rounded font-mono" rows="4" required></textarea>
-                  </div>
-                  <div class="flex items-end space-x-4">
-                    <div>
-                      <label class="block text-sm mb-1">Format</label>
-                      <select v-model="exportForm.format" class="px-3 py-2 border rounded">
-                        <option value="csv">CSV</option>
-                        <option value="json">JSON</option>
-                        <option value="excel">Excel</option>
-                      </select>
+              <!-- Interest Over Time Tab -->
+              <div v-else-if="activeTab === 'interest-over-time'" class="grid gap-lg">
+                <div class="glass-card">
+                  <h2 class="font-bold mb-lg" style="font-size: 1.25rem;">🔍 Interest Over Time</h2>
+                  <form @submit.prevent="fetchInterestOverTime" class="grid gap-md">
+                    <div class="form-group">
+                      <label class="form-label">Keywords (comma-separated)</label>
+                      <input
+                        v-model="iotForm.keywords"
+                        type="text"
+                        class="form-input"
+                        placeholder="e.g. vue, react, svelte"
+                        required
+                      />
                     </div>
-                    <button :disabled="exportLoading" class="px-4 py-2 bg-indigo-600 text-white rounded disabled:opacity-50">
-                      {{ exportLoading ? 'Starting...' : 'Start Export' }}
+                    <div class="grid grid-3">
+                      <div class="form-group">
+                        <label class="form-label">Geo (optional)</label>
+                        <input v-model="iotForm.geo" type="text" class="form-input" placeholder="US" />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Category (optional)</label>
+                        <input v-model="iotForm.cat" type="text" class="form-input" placeholder="31" />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Timeframe</label>
+                        <select v-model="iotForm.timeframe" class="form-select">
+                          <option value="now 1-H">Past hour</option>
+                          <option value="now 4-H">Past 4h</option>
+                          <option value="now 1-d">Past day</option>
+                          <option value="now 7-d">Past 7d</option>
+                          <option value="today 1-m">Past 30d</option>
+                          <option value="today 3-m">Past 90d</option>
+                          <option value="today 12-m">Past year</option>
+                          <option value="all">All time</option>
+                        </select>
+                      </div>
+                    </div>
+                    <button type="submit" :disabled="iotLoading" class="btn btn-primary">
+                      <span v-if="iotLoading" class="spinner"></span>
+                      {{ iotLoading ? 'Fetching...' : 'Fetch Data' }}
+                    </button>
+                  </form>
+                </div>
+
+                <div v-if="iotResult" class="glass-card">
+                  <h3 class="font-semibold mb-md">Results</h3>
+                  <div v-if="iotResult.error" class="alert alert-error">{{ iotResult.error }}</div>
+                  <div v-else>
+                    <div class="chart-container">
+                      <canvas id="iotChart"></canvas>
+                    </div>
+                    <div class="table-container mt-lg">
+                      <table class="table">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th v-for="kw in Object.keys(iotResult).filter(k => k !== 'date')" :key="kw" style="text-align: right;">{{ kw }}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr v-for="(row, idx) in iotResultRows" :key="idx">
+                            <td class="table-mono">{{ row.date }}</td>
+                            <td v-for="kw in Object.keys(iotResult).filter(k => k !== 'date')" :key="kw" style="text-align: right;">{{ row[kw] }}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <div class="flex gap-md mt-lg">
+                      <button @click="exportResult('csv')" class="btn btn-secondary">Export CSV</button>
+                      <button @click="exportResult('json')" class="btn btn-secondary">Export JSON</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- AI Analysis Tab -->
+              <div v-else-if="activeTab === 'ai-analysis'" class="grid gap-lg">
+                <div class="glass-card">
+                  <h2 class="font-bold mb-lg" style="font-size: 1.25rem;">✨ AI Trend Analysis</h2>
+                  <form @submit.prevent="fetchAiAnalysis" class="grid gap-md">
+                    <div class="form-group">
+                      <label class="form-label">Topic to Analyze</label>
+                      <input
+                        v-model="aiForm.keyword"
+                        type="text"
+                        class="form-input"
+                        placeholder="e.g. artificial intelligence"
+                        required
+                      />
+                    </div>
+                    <button type="submit" :disabled="aiLoading" class="btn btn-primary" style="background: var(--gradient-accent)">
+                      <span v-if="aiLoading" class="spinner"></span>
+                      {{ aiLoading ? 'Analyzing...' : 'Analyze Sentiment & Themes' }}
+                    </button>
+                  </form>
+                </div>
+
+                <div v-if="aiResult" class="grid gap-lg">
+                  <!-- Sentiment Overview -->
+                  <div class="grid grid-2">
+                     <div class="glass-card text-center">
+                        <h3 class="font-semibold mb-md text-secondary">Sentiment Score</h3>
+                        <div class="text-4xl font-bold mb-sm" :class="{
+                            'text-green-400': aiResult.sentiment.polarity > 0.1,
+                            'text-red-400': aiResult.sentiment.polarity < -0.1,
+                            'text-gray-400': aiResult.sentiment.polarity >= -0.1 && aiResult.sentiment.polarity <= 0.1
+                        }">
+                           {{ aiResult.sentiment.polarity.toFixed(2) }}
+                        </div>
+                        <div class="text-sm text-secondary">
+                            {{ aiResult.sentiment.polarity > 0.1 ? 'Generally Positive' : (aiResult.sentiment.polarity < -0.1 ? 'Generally Negative' : 'Neutral') }}
+                        </div>
+                     </div>
+                     <div class="glass-card text-center">
+                        <h3 class="font-semibold mb-md text-secondary">Subjectivity</h3>
+                        <div class="text-4xl font-bold mb-sm text-blue-400">
+                           {{ aiResult.sentiment.subjectivity.toFixed(2) }}
+                        </div>
+                        <div class="text-sm text-secondary">
+                            (0 = Objective, 1 = Subjective)
+                        </div>
+                     </div>
+                  </div>
+
+                  <!-- Common Themes -->
+                  <div class="glass-card">
+                    <h3 class="font-semibold mb-lg">🔥 Common Themes</h3>
+                    <div class="flex flex-wrap gap-sm">
+                        <span v-for="item in aiResult.common_words" :key="item.word" 
+                              class="px-3 py-1 rounded bg-white bg-opacity-10 text-sm hover:bg-opacity-20 transition"
+                              :style="{ fontSize: Math.max(0.8, 0.8 + (item.count / 5)) + 'rem' }">
+                            {{ item.word }} <span class="text-secondary text-xs">({{ item.count }})</span>
+                        </span>
+                    </div>
+                  </div>
+
+                  <!-- Detailed Lists -->
+                   <div class="grid grid-2">
+                      <div class="glass-card" style="max-height: 400px; overflow-y: auto;">
+                        <h3 class="font-semibold mb-md">Top Related Queries</h3>
+                        <div class="grid gap-sm">
+                            <div v-for="(item, idx) in aiResult.top_queries_analysis" :key="idx" 
+                                 class="p-3 rounded bg-white bg-opacity-5 flex justify-between items-center border border-white border-opacity-5">
+                                <div>
+                                    <div class="font-medium">{{ item.query }}</div>
+                                    <div class="text-xs text-secondary">Value: {{ item.value }}</div>
+                                </div>
+                                <div class="text-xs font-mono" :class="{
+                                    'text-green-400': item.sentiment > 0.1,
+                                    'text-red-400': item.sentiment < -0.1,
+                                    'text-gray-400': item.sentiment >= -0.1 && item.sentiment <= 0.1
+                                }">
+                                    {{ item.sentiment.toFixed(2) }}
+                                </div>
+                            </div>
+                        </div>
+                      </div>
+
+                      <div class="glass-card" style="max-height: 400px; overflow-y: auto;">
+                        <h3 class="font-semibold mb-md">Rising Related Queries</h3>
+                        <div class="grid gap-sm">
+                            <div v-for="(item, idx) in aiResult.rising_queries_analysis" :key="idx" 
+                                 class="p-3 rounded bg-white bg-opacity-5 flex justify-between items-center border border-white border-opacity-5">
+                                <div>
+                                    <div class="font-medium">{{ item.query }}</div>
+                                    <div class="text-xs text-secondary">Value: {{ item.value }}</div>
+                                </div>
+                                <div class="text-xs font-mono" :class="{
+                                    'text-green-400': item.sentiment > 0.1,
+                                    'text-red-400': item.sentiment < -0.1,
+                                    'text-gray-400': item.sentiment >= -0.1 && item.sentiment <= 0.1
+                                }">
+                                    {{ item.sentiment.toFixed(2) }}
+                                </div>
+                            </div>
+                        </div>
+                      </div>
+                   </div>
+                </div>
+              </div>
+
+              <!-- Comparisons Tab -->
+              <div v-else-if="activeTab === 'comparisons'" class="grid gap-lg">
+                <div class="glass-card">
+                  <div class="flex justify-between items-center mb-lg">
+                    <h2 class="font-bold" style="font-size: 1.25rem;">📊 Keyword Comparisons</h2>
+                    <button @click="showCreateComparison = true" class="btn btn-primary">
+                      + Create Comparison
                     </button>
                   </div>
-                </form>
-              </div>
 
-              <div class="bg-white p-5 rounded-lg shadow">
-                <h3 class="font-semibold mb-3">Recent Export Jobs</h3>
-                <div v-for="exp in exports.slice(0,5)" :key="exp.id" class="border-l-4 pl-3 py-2"
-                     :class="{
-                       'border-green-500 bg-green-50': exp.status === 'completed',
-                       'border-yellow-500 bg-yellow-50': exp.status === 'processing',
-                       'border-red-500 bg-red-50': exp.status === 'failed',
-                       'border-gray-500 bg-gray-50': exp.status === 'pending'
-                     }">
-                  <div class="flex justify-between">
-                    <span class="font-mono text-sm">[{{ exp.id }}] {{ exp.query_type }}</span>
-                    <span class="px-2 py-0.5 rounded text-xs"
-                          :class="{
-                            'bg-green-200 text-green-800': exp.status === 'completed',
-                            'bg-yellow-200 text-yellow-800': exp.status === 'processing',
-                            'bg-red-200 text-red-800': exp.status === 'failed',
-                            'bg-gray-200 text-gray-800': exp.status === 'pending'
-                          }">
-                      {{ exp.status }}
-                    </span>
+                  <div v-if="comparisonsLoading" class="text-center">
+                    <div class="spinner"></div>
                   </div>
-                  <div class="text-xs text-gray-600">{{ new Date(exp.created_at).toLocaleString() }}</div>
-                </div>
-                <div v-if="exports.length === 0" class="text-gray-500 py-2">No exports yet.</div>
-              </div>
-            </div>
-
-            <!-- Cache -->
-            <div v-else-if="activeTab === 'cache'" class="space-y-6 max-w-2xl">
-              <div class="bg-white p-5 rounded-lg shadow">
-                <h2 class="text-xl font-bold mb-4">🧹 Cache Management</h2>
-                <p class="mb-4 text-gray-600">Clear server cache (requires admin key).</p>
-                <div class="space-y-4">
-                  <div>
-                    <label class="block text-sm font-medium mb-1">Admin API Key</label>
-                    <input v-model="adminApiKey" type="password" class="w-full px-3 py-2 border rounded" placeholder="admin_secret_key" />
+                  <div v-else-if="comparisons.length === 0" class="empty-state">
+                    <div class="empty-state-icon">📊</div>
+                    <p>No comparisons yet. Create one to get started!</p>
                   </div>
-                  <button @click="clearCache" :disabled="cacheClearing" class="px-4 py-2 bg-red-600 text-white rounded disabled:opacity-50">
-                    {{ cacheClearing ? 'Clearing...' : 'Clear Cache' }}
-                  </button>
-                  <div v-if="cacheMessage" class="p-2 rounded" :class="cacheMessage.startsWith('✅') ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'">
-                    {{ cacheMessage }}
+                  <div v-else class="grid gap-md">
+                    <div v-for="comp in comparisons" :key="comp.id" class="glass-card">
+                      <div class="flex justify-between items-center">
+                        <div>
+                          <h3 class="font-bold">{{ comp.title }}</h3>
+                          <p class="text-sm text-secondary">Keywords: {{ comp.keywords.join(', ') }}</p>
+                        </div>
+                        <button @click="viewComparison(comp.id)" class="btn btn-secondary">View</button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <!-- Footer -->
-            <footer class="mt-12 text-center text-gray-500 text-sm pb-6">
-              <p>TrendsPy API UI — Standalone HTML</p>
-              <p class="mt-1">
-                <a href="http://localhost:1099/docs" target="_blank" class="text-indigo-600 hover:underline">Open API Docs</a>
-              </p>
-            </footer>
+              <!-- Exports Tab -->
+              <div v-else-if="activeTab === 'exports'" class="grid gap-lg">
+                <div class="glass-card">
+                  <h2 class="font-bold mb-lg" style="font-size: 1.25rem;">📥 Data Exports</h2>
+                  <form @submit.prevent="createExport" class="grid gap-md">
+                    <div class="form-group">
+                      <label class="form-label">Query Type</label>
+                      <select v-model="exportForm.query_type" class="form-select">
+                        <option value="interest_over_time">Interest Over Time</option>
+                        <option value="interest_by_region">Interest By Region</option>
+                        <option value="related_queries">Related Queries</option>
+                        <option value="related_topics">Related Topics</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label">Parameters (JSON)</label>
+                      <textarea v-model="exportForm.params" class="form-textarea" required></textarea>
+                    </div>
+                    <div class="flex gap-md items-center">
+                      <div class="form-group" style="flex: 1;">
+                        <label class="form-label">Format</label>
+                        <select v-model="exportForm.format" class="form-select">
+                          <option value="csv">CSV</option>
+                          <option value="json">JSON</option>
+                          <option value="excel">Excel</option>
+                        </select>
+                      </div>
+                      <button type="submit" :disabled="exportLoading" class="btn btn-primary" style="margin-top: 1.5rem;">
+                        <span v-if="exportLoading" class="spinner"></span>
+                        {{ exportLoading ? 'Starting...' : 'Start Export' }}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                <div class="glass-card">
+                  <h3 class="font-semibold mb-md">Recent Export Jobs</h3>
+                  <div v-if="exports.length === 0" class="empty-state">
+                    <div class="empty-state-icon">📦</div>
+                    <p>No exports yet.</p>
+                  </div>
+                  <div v-else class="grid gap-sm">
+                    <div v-for="exp in exports.slice(0,5)" :key="exp.id" class="glass-card">
+                      <div class="flex justify-between items-center">
+                        <div>
+                          <span class="font-mono text-sm">[{{ exp.id }}] {{ exp.query_type }}</span>
+                          <div class="text-xs text-muted">{{ new Date(exp.created_at).toLocaleString() }}</div>
+                        </div>
+                        <span :class="[
+                          'badge',
+                          exp.status === 'completed' ? 'badge-success' : '',
+                          exp.status === 'processing' ? 'badge-warning' : '',
+                          exp.status === 'failed' ? 'badge-error' : '',
+                          exp.status === 'pending' ? 'badge-info' : ''
+                        ]">
+                          {{ exp.status }}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Cache Tab -->
+              <div v-else-if="activeTab === 'cache'" class="grid gap-lg" style="max-width: 600px;">
+                <div class="glass-card">
+                  <h2 class="font-bold mb-md" style="font-size: 1.25rem;">🧹 Cache Management</h2>
+                  <p class="text-secondary mb-lg">Clear server cache (requires admin key).</p>
+                  <div class="grid gap-md">
+                    <div class="form-group">
+                      <label class="form-label">Admin API Key</label>
+                      <input v-model="adminApiKey" type="password" class="form-input" placeholder="admin_secret_key" />
+                    </div>
+                    <button @click="clearCache" :disabled="cacheClearing" class="btn btn-danger">
+                      <span v-if="cacheClearing" class="spinner"></span>
+                      {{ cacheClearing ? 'Clearing...' : 'Clear Cache' }}
+                    </button>
+                    <div v-if="cacheMessage" :class="[
+                      'alert',
+                      cacheMessage.startsWith('✅') ? 'alert-success' : 'alert-error'
+                    ]">
+                      {{ cacheMessage }}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </main>
 
-          <!-- Modals via v-if (no need for portal in simple case) -->
-          <!-- Create/Edit Comparison Modal -->
-          <div v-if="showCreateComparison" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-            <div class="bg-white rounded-lg w-full max-w-2xl overflow-auto max-h-[90vh]">
-              <div class="p-5 border-b flex justify-between">
-                <h3 class="font-bold">{{ currentComparison ? 'Edit Comparison' : 'Create Comparison' }}</h3>
-                <button @click="showCreateComparison = false" class="text-gray-500">&times;</button>
+          <!-- Create Comparison Modal -->
+          <div v-if="showCreateComparison" class="modal-overlay" @click.self="showCreateComparison = false">
+            <div class="modal">
+              <div class="modal-header">
+                <h3 class="modal-title">{{ currentComparison ? 'Edit Comparison' : 'Create Comparison' }}</h3>
+                <button @click="showCreateComparison = false" class="modal-close">&times;</button>
               </div>
-              <div class="p-5 space-y-4">
-                <input v-model="comparisonForm.title" placeholder="Title *" class="w-full px-3 py-2 border rounded" required />
-                <textarea v-model="comparisonForm.description" placeholder="Description" class="w-full px-3 py-2 border rounded" rows="2"></textarea>
-                <input v-model="comparisonForm.keywords" placeholder="Keywords (comma-separated) *" class="w-full px-3 py-2 border rounded" required />
-                <div class="grid grid-cols-2 gap-4">
-                  <input v-model="comparisonForm.geo" placeholder="Geo (opt)" class="w-full px-3 py-2 border rounded" />
-                  <input v-model="comparisonForm.cat" placeholder="Category (opt)" class="w-full px-3 py-2 border rounded" />
+              <div class="modal-body">
+                <div class="grid gap-md">
+                  <div class="form-group">
+                    <label class="form-label">Title *</label>
+                    <input v-model="comparisonForm.title" class="form-input" required />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label">Description</label>
+                    <textarea v-model="comparisonForm.description" class="form-textarea" rows="2"></textarea>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label">Keywords (comma-separated) *</label>
+                    <input v-model="comparisonForm.keywords" class="form-input" required />
+                  </div>
+                  <div class="grid grid-2">
+                    <div class="form-group">
+                      <label class="form-label">Geo (optional)</label>
+                      <input v-model="comparisonForm.geo" class="form-input" />
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label">Category (optional)</label>
+                      <input v-model="comparisonForm.cat" class="form-input" />
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label">Timeframe</label>
+                    <select v-model="comparisonForm.timeframe" class="form-select">
+                      <option value="now 7-d">Past 7 days</option>
+                      <option value="today 1-m">Past 30 days</option>
+                      <option value="today 3-m">Past 90 days</option>
+                    </select>
+                  </div>
                 </div>
-                <select v-model="comparisonForm.timeframe" class="w-full px-3 py-2 border rounded">
-                  <option value="now 7-d">Past 7 days</option>
-                  <option value="today 1-m">Past 30 days</option>
-                  <option value="today 3-m">Past 90 days</option>
-                </select>
               </div>
-              <div class="p-5 border-t flex justify-end space-x-3">
-                <button @click="showCreateComparison = false" class="px-4 py-2 bg-gray-200 rounded">Cancel</button>
-                <button @click="createComparison" :disabled="comparisonLoading" class="px-4 py-2 bg-indigo-600 text-white rounded disabled:opacity-50">
-                  {{ comparisonLoading ? 'Saving...' : currentComparison ? 'Update' : 'Create' }}
+              <div class="modal-footer">
+                <button @click="showCreateComparison = false" class="btn btn-secondary">Cancel</button>
+                <button @click="createComparison" :disabled="comparisonLoading" class="btn btn-primary">
+                  <span v-if="comparisonLoading" class="spinner"></span>
+                  {{ comparisonLoading ? 'Saving...' : (currentComparison ? 'Update' : 'Create') }}
                 </button>
               </div>
             </div>
           </div>
 
           <!-- View Comparison Modal -->
-          <div v-if="viewingComparison" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-            <div class="bg-white rounded-lg w-full max-w-4xl max-h-[90vh] overflow-auto">
-              <div class="p-5 border-b flex justify-between">
-                <h3 class="font-bold">{{ viewingComparison.title }}</h3>
-                <button @click="viewingComparison = null" class="text-gray-500">&times;</button>
+          <div v-if="viewingComparison" class="modal-overlay" @click.self="viewingComparison = null">
+            <div class="modal">
+              <div class="modal-header">
+                <h3 class="modal-title">{{ viewingComparison.title }}</h3>
+                <button @click="viewingComparison = null" class="modal-close">&times;</button>
               </div>
-              <div class="p-5">
-                <p class="text-gray-600 mb-2">{{ viewingComparison.description }}</p>
-                <p class="text-sm mb-4">
+              <div class="modal-body">
+                <p class="text-secondary mb-md">{{ viewingComparison.description }}</p>
+                <p class="text-sm mb-lg">
                   Keywords: <span class="font-mono">{{ viewingComparison.keywords.join(', ') }}</span>
                 </p>
-                <div v-if="viewingComparison.data" class="overflow-auto">
-                  <table class="min-w-full text-sm">
-                    <thead class="bg-gray-100">
+                <div v-if="viewingComparison.data" class="table-container">
+                  <table class="table">
+                    <thead>
                       <tr>
-                        <th class="px-3 py-2 text-left">Date</th>
-                        <th v-for="kw in viewingComparison.keywords" :key="kw" class="px-3 py-2 text-right">{{ kw }}</th>
+                        <th>Date</th>
+                        <th v-for="kw in viewingComparison.keywords" :key="kw" style="text-align: right;">{{ kw }}</th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr v-for="(date, idx) in Object.keys(viewingComparison.data[viewingComparison.keywords[0]] || {})" :key="idx">
-                        <td class="px-3 py-2 font-mono">{{ date }}</td>
-                        <td v-for="kw in viewingComparison.keywords" :key="kw" class="px-3 py-2 text-right">
+                        <td class="table-mono">{{ date }}</td>
+                        <td v-for="kw in viewingComparison.keywords" :key="kw" style="text-align: right;">
                           {{ viewingComparison.data[kw]?.[date] || 0 }}
                         </td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
-                <div v-else class="text-gray-500 py-4">
-                  Data is being fetched in background...
+                <div v-else class="empty-state">
+                  <p>Data is being fetched in background...</p>
                 </div>
               </div>
             </div>
@@ -706,6 +1726,7 @@
         </div>
       `
     }).mount('#app');
-</script>
+  </script>
 </body>
+
 </html>
