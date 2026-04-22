@@ -5,6 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TrendsPy API - Modern Dashboard</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📈</text></svg>">
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12,6 +13,15 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
     rel="stylesheet">
+
+  <!-- Google Analytics -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-ZQ6GX9GPBE"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-ZQ6GX9GPBE');
+  </script>
 
   <!-- Vue 3 -->
   <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
@@ -304,6 +314,14 @@
       font-family: var(--font-sans);
       font-size: 0.875rem;
       transition: all 0.2s ease;
+      appearance: none;
+      -webkit-appearance: none;
+      -moz-appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a0aec0' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 12px center;
+      padding-right: 36px;
+      cursor: pointer;
     }
 
     .form-input:focus,
@@ -313,6 +331,12 @@
       background: rgba(255, 255, 255, 0.08);
       border-color: var(--color-primary);
       box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+    }
+
+    .form-select option {
+      background: #1a1a2e;
+      color: #fff;
+      padding: 8px;
     }
 
     .form-input::placeholder {
@@ -358,6 +382,28 @@
 
     .btn-secondary:hover:not(:disabled) {
       background: rgba(255, 255, 255, 0.15);
+    }
+
+    .btn-sm {
+      padding: 4px 8px;
+      font-size: 0.75rem;
+    }
+
+    .btn-icon {
+      padding: 4px;
+      background: transparent;
+      border: none;
+      color: var(--color-text-muted);
+      cursor: pointer;
+      border-radius: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .btn-icon:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--color-text-primary);
     }
 
     .btn-danger {
@@ -743,6 +789,7 @@
         // Charts
         const statsChart = ref(null);
         const iotChart = ref(null);
+        const trendingChart = ref(null);
 
         // Interest Over Time
         const iotForm = ref({
@@ -789,6 +836,34 @@
         const cacheClearing = ref(false);
         const cacheMessage = ref('');
 
+        // Interest by Region
+        const regionForm = ref({ keyword: 'python', geo: '', resolution: 'COUNTRY' });
+        const regionLoading = ref(false);
+        const regionResult = ref(null);
+
+        // Related Queries / Topics
+        const relatedForm = ref({ keyword: 'javascript' });
+        const relatedLoading = ref(false);
+        const relatedResult = ref(null);
+
+        // Trending Now
+        const trendingForm = ref({ geo: 'US' });
+        const trendingLoading = ref(false);
+        const trendingResult = ref(null);
+        const trendingRssLoading = ref(false);
+        const trendingRssResult = ref(null);
+
+        // Browse (categories & geo)
+        const categories = ref([]);
+        const geoLocations = ref([]);
+        const browseLoading = ref(false);
+        const browseSearch = ref('');
+
+        // History
+        const historyForm = ref({ days: 30, limit: 100, keyword: '', geo: '', cat: '' });
+        const historyLoading = ref(false);
+        const historyResult = ref(null);
+
         // ===== COMPUTED =====
         const iotResultRows = computed(() => {
           if (!iotResult.value || iotResult.value.error || !iotResult.value.date) return [];
@@ -801,11 +876,28 @@
         });
 
         // ===== HELPERS =====
-        const API_BASE = 'http://localhost:1099/api/v1';
+        const API_BASE = '/api/v1';
 
         const showToast = (msg, type = 'info') => {
           // Simple alert for now - could be enhanced with a toast component
           alert(msg);
+        };
+
+        const copyToClipboard = async (text) => {
+          try {
+            await navigator.clipboard.writeText(text);
+            showToast('Copied: ' + text);
+          } catch (e) {
+            showToast('Copy failed: ' + e.message, 'error');
+          }
+        };
+
+        const copyTrendingResults = () => {
+          if (!Array.isArray(trendingResult.value)) return;
+          const text = trendingResult.value.map((item, idx) => {
+            return typeof item === 'string' ? item : (item.keyword || item.title || '');
+          }).filter(Boolean).join('\n');
+          copyToClipboard(text);
         };
 
         const apiFetch = async (url, options = {}) => {
@@ -981,12 +1073,86 @@
           });
         });
 
-        // Watch for IoT result changes to update chart
+// Watch for IoT result changes to update chart
         watch(iotResult, () => {
           nextTick(() => {
             createIotChart();
           });
         });
+
+        const createTrendingChart = () => {
+          nextTick(() => {
+            const canvas = document.getElementById('trendingChart');
+            if (!canvas || !trendingResult.value) return;
+
+            const ctx = canvas.getContext('2d');
+
+            if (trendingChart.value) {
+              trendingChart.value.destroy();
+            }
+
+            const items = Array.isArray(trendingResult.value) ? trendingResult.value.slice(0, 10) : [];
+            
+            const labels = items.map(item => {
+              return typeof item === 'string' ? item : (item.keyword || item.title || `Trend ${items.indexOf(item) + 1}`);
+            });
+
+            const data = items.map((_, idx) => items.length - idx);
+
+            trendingChart.value = new Chart(ctx, {
+              type: 'bar',
+              data: {
+                labels: labels,
+                datasets: [{
+                  label: 'Trends',
+                  data: data,
+                  backgroundColor: [
+                    'rgba(99, 102, 241, 0.85)',
+                    'rgba(6, 182, 212, 0.85)',
+                    'rgba(16, 185, 129, 0.85)',
+                    'rgba(245, 158, 11, 0.85)',
+                    'rgba(239, 68, 68, 0.85)',
+                    'rgba(168, 85, 247, 0.85)',
+                    'rgba(236, 72, 153, 0.85)',
+                    'rgba(34, 211, 238, 0.85)',
+                    'rgba(249, 168, 37, 0.85)',
+                    'rgba(139, 92, 246, 0.85)',
+                  ],
+                  borderWidth: 0,
+                  borderRadius: 6,
+                  barThickness: 28
+                }]
+              },
+              options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                indexAxis: 'y',
+                plugins: {
+                  legend: { display: false },
+                  tooltip: {
+                    callbacks: {
+                      title: (items) => items.map(item => item.label),
+                      label: () => ''
+                    }
+                  }
+                },
+                scales: {
+                  x: {
+                    display: false,
+                    max: items.length + 2
+                  },
+                  y: {
+                    ticks: { 
+                      color: '#e2e8f0',
+                      font: { size: 13 }
+                    },
+                    grid: { display: false }
+                  }
+                }
+              }
+            });
+          });
+        };
 
         // ===== API METHODS =====
         const fetchHealth = async () => {
@@ -1154,6 +1320,133 @@
           }
         };
 
+        const fetchInterestByRegion = async () => {
+          regionLoading.value = true;
+          regionResult.value = null;
+          try {
+            const params = new URLSearchParams({ keyword: regionForm.value.keyword });
+            if (regionForm.value.geo) params.append('geo', regionForm.value.geo);
+            if (regionForm.value.resolution) params.append('resolution', regionForm.value.resolution);
+            const data = await apiFetch(`${API_BASE}/interest_by_region?${params}`);
+            if (data && data.geoName && data.geoCode && data.python) {
+              const entries = Object.keys(data.geoName).map(idx => ({
+                geoName: data.geoName[idx],
+                geoCode: data.geoCode[idx],
+                value: data.python[idx]
+              })).sort((a, b) => b.value - a.value);
+              regionResult.value = entries;
+            } else {
+              regionResult.value = data;
+            }
+          } catch (e) {
+            regionResult.value = { error: e.message };
+          } finally {
+            regionLoading.value = false;
+          }
+        };
+
+        const fetchRelated = async () => {
+          relatedLoading.value = true;
+          relatedResult.value = null;
+          try {
+            const params = new URLSearchParams({ keyword: relatedForm.value.keyword });
+            const [queries, topics] = await Promise.all([
+              apiFetch(`${API_BASE}/related_queries?${params}`),
+              apiFetch(`${API_BASE}/related_topics?${params}`)
+            ]);
+            relatedResult.value = { queries, topics };
+          } catch (e) {
+            relatedResult.value = { error: e.message };
+          } finally {
+            relatedLoading.value = false;
+          }
+        };
+
+        const fetchTrendingNow = async () => {
+          trendingLoading.value = true;
+          trendingResult.value = null;
+          try {
+            const params = new URLSearchParams();
+            if (trendingForm.value.geo) params.append('geo', trendingForm.value.geo);
+            trendingResult.value = await apiFetch(`${API_BASE}/trending_now?${params}`);
+          } catch (e) {
+            trendingResult.value = { error: e.message };
+          } finally {
+            trendingLoading.value = false;
+            nextTick(() => {
+              createTrendingChart();
+            });
+          }
+        };
+
+        const fetchTrendingRss = async () => {
+          trendingRssLoading.value = true;
+          trendingRssResult.value = null;
+          try {
+            const params = new URLSearchParams();
+            if (trendingForm.value.geo) params.append('geo', trendingForm.value.geo);
+            trendingRssResult.value = await apiFetch(`${API_BASE}/trending_now_by_rss?${params}`);
+          } catch (e) {
+            trendingRssResult.value = { error: e.message };
+          } finally {
+            trendingRssLoading.value = false;
+          }
+        };
+
+        const selectCountry = (countryCode) => {
+          trendingForm.value.geo = countryCode;
+        };
+
+        const fetchCategories = async () => {
+          browseLoading.value = true;
+          categories.value = [];
+          geoLocations.value = [];
+          try {
+            const params = new URLSearchParams();
+            if (browseSearch.value) params.append('find', browseSearch.value);
+            const res = await apiFetch(`${API_BASE}/categories?${params}`);
+            categories.value = res.categories || res || [];
+          } catch (e) {
+            console.warn('Categories fetch failed');
+          } finally {
+            browseLoading.value = false;
+          }
+        };
+
+        const fetchGeoLocations = async () => {
+          browseLoading.value = true;
+          categories.value = [];
+          geoLocations.value = [];
+          try {
+            const params = new URLSearchParams();
+            if (browseSearch.value) params.append('find', browseSearch.value);
+            const res = await apiFetch(`${API_BASE}/geo?${params}`);
+            geoLocations.value = res.geo || res || [];
+          } catch (e) {
+            console.warn('Geo fetch failed');
+          } finally {
+            browseLoading.value = false;
+          }
+        };
+
+        const fetchHistory = async () => {
+          historyLoading.value = true;
+          historyResult.value = null;
+          try {
+            const params = new URLSearchParams();
+            params.append('days', historyForm.value.days);
+            params.append('limit', historyForm.value.limit);
+            if (historyForm.value.keyword) params.append('keyword', historyForm.value.keyword);
+            if (historyForm.value.geo) params.append('geo', historyForm.value.geo);
+            if (historyForm.value.cat) params.append('cat', historyForm.value.cat);
+            historyResult.value = await apiFetch(`${API_BASE}/history?${params}`);
+          } catch (e) {
+            historyResult.value = { error: e.message };
+          } finally {
+            historyLoading.value = false;
+          }
+        };
+
         const exportResult = (format) => {
           if (!iotResult.value || iotResult.value.error) return;
           try {
@@ -1195,10 +1488,19 @@
           showCreateComparison, currentComparison, comparisonForm, comparisonLoading, viewingComparison,
           exportForm, exportLoading, exports,
           adminApiKey, cacheClearing, cacheMessage,
+          regionForm, regionLoading, regionResult,
+          relatedForm, relatedLoading, relatedResult,
+          trendingForm, trendingLoading, trendingResult, trendingRssLoading, trendingRssResult,
+          browseLoading, browseSearch, categories, geoLocations,
+          historyForm, historyLoading, historyResult,
           fetchHealth, fetchVersion, fetchStats,
           fetchInterestOverTime, fetchAiAnalysis, createComparison, viewComparison,
           createExport, clearCache, exportResult,
-          showToast
+          fetchInterestByRegion, fetchRelated,
+          fetchTrendingNow, fetchTrendingRss, selectCountry,
+          fetchCategories, fetchGeoLocations,
+          fetchHistory,
+          showToast, copyToClipboard, copyTrendingResults
         };
       },
 
@@ -1253,6 +1555,36 @@
                   :class="['tab-button', { active: activeTab === 'cache' }]"
                 >
                   Cache
+                </button>
+                <button
+                  @click="activeTab = 'region'"
+                  :class="['tab-button', { active: activeTab === 'region' }]"
+                >
+                  📍 By Region
+                </button>
+                <button
+                  @click="activeTab = 'related'"
+                  :class="['tab-button', { active: activeTab === 'related' }]"
+                >
+                  🔗 Related
+                </button>
+                <button
+                  @click="activeTab = 'trending'"
+                  :class="['tab-button', { active: activeTab === 'trending' }]"
+                >
+                  🔥 Trending
+                </button>
+                <button
+                  @click="activeTab = 'browse'"
+                  :class="['tab-button', { active: activeTab === 'browse' }]"
+                >
+                  🗺️ Browse
+                </button>
+                <button
+                  @click="activeTab = 'history'"
+                  :class="['tab-button', { active: activeTab === 'history' }]"
+                >
+                  📜 History
                 </button>
               </div>
             </div>
@@ -1633,6 +1965,601 @@
                   </div>
                 </div>
               </div>
+
+              <!-- Interest by Region Tab -->
+              <div v-else-if="activeTab === 'region'" class="grid gap-lg">
+                <div class="glass-card">
+                  <h2 class="font-bold mb-lg" style="font-size: 1.25rem;">📍 Interest By Region</h2>
+                  <form @submit.prevent="fetchInterestByRegion" class="grid gap-md">
+                    <div class="form-group">
+                      <label class="form-label">Keyword *</label>
+                      <input v-model="regionForm.keyword" type="text" class="form-input" placeholder="e.g. python, AI, React" required />
+                    </div>
+                    <div class="grid grid-2">
+                      <div class="form-group">
+                        <label class="form-label">Country / Geo</label>
+                        <select v-model="regionForm.geo" class="form-select">
+                          <option value="">All Countries</option>
+                          <option value="US">United States</option>
+                          <option value="GB">United Kingdom</option>
+                          <option value="CA">Canada</option>
+                          <option value="AU">Australia</option>
+                          <option value="DE">Germany</option>
+                          <option value="FR">France</option>
+                          <option value="BR">Brazil</option>
+                          <option value="IN">India</option>
+                          <option value="JP">Japan</option>
+                          <option value="CN">China</option>
+                          <option value="MX">Mexico</option>
+                          <option value="ES">Spain</option>
+                          <option value="IT">Italy</option>
+                          <option value="NL">Netherlands</option>
+                          <option value="SE">Sweden</option>
+                          <option value="NO">Norway</option>
+                          <option value="DK">Denmark</option>
+                          <option value="FI">Finland</option>
+                          <option value="PL">Poland</option>
+                          <option value="RU">Russia</option>
+                          <option value="UA">Ukraine</option>
+                          <option value="TR">Turkey</option>
+                          <option value="IL">Israel</option>
+                          <option value="SA">Saudi Arabia</option>
+                          <option value="AE">UAE</option>
+                          <option value="KR">South Korea</option>
+                          <option value="SG">Singapore</option>
+                          <option value="ID">Indonesia</option>
+                          <option value="TH">Thailand</option>
+                          <option value="VN">Vietnam</option>
+                          <option value="PH">Philippines</option>
+                          <option value="MY">Malaysia</option>
+                          <option value="NZ">New Zealand</option>
+                          <option value="ZA">South Africa</option>
+                          <option value="NG">Nigeria</option>
+                          <option value="KE">Kenya</option>
+                          <option value="EG">Egypt</option>
+                          <option value="AR">Argentina</option>
+                          <option value="CL">Chile</option>
+                          <option value="CO">Colombia</option>
+                          <option value="PE">Peru</option>
+                          <option value="VE">Venezuela</option>
+                          <option value="GR">Greece</option>
+                          <option value="PT">Portugal</option>
+                          <option value="CZ">Czech Republic</option>
+                          <option value="HU">Hungary</option>
+                          <option value="RO">Romania</option>
+                          <option value="BG">Bulgaria</option>
+                          <option value="IE">Ireland</option>
+                          <option value="AT">Austria</option>
+                          <option value="CH">Switzerland</option>
+                          <option value="BE">Belgium</option>
+                        </select>
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Resolution</label>
+                        <select v-model="regionForm.resolution" class="form-select">
+                          <option value="COUNTRY">Country Level</option>
+                          <option value="REGION">State / Region</option>
+                          <option value="CITY">City</option>
+                          <option value="DMA">DMA (US Markets)</option>
+                        </select>
+                      </div>
+                    </div>
+                    <button type="submit" :disabled="regionLoading" class="btn btn-primary">
+                      <span v-if="regionLoading" class="spinner"></span>
+                      {{ regionLoading ? 'Fetching...' : 'Fetch Data' }}
+                    </button>
+                  </form>
+                </div>
+
+                <div v-if="regionResult" class="glass-card">
+                  <h3 class="font-semibold mb-md">Regional Interest</h3>
+                  <div v-if="regionResult.error" class="alert alert-error">{{ regionResult.error }}</div>
+                  <div v-else>
+                    <div v-if="Array.isArray(regionResult) && regionResult.length > 0" class="mb-lg">
+                      <h4 class="text-sm font-semibold text-secondary mb-md">
+                        Showing {{ regionResult.length }} regions for {{ regionForm.geo || 'World' }}
+                      </h4>
+                      <div class="grid gap-sm" style="max-height: 400px; overflow-y: auto;">
+                        <div v-for="(item, idx) in regionResult" :key="idx" class="flex items-center gap-md p-3 rounded" style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05);">
+                          <div class="w-6 text-center font-mono text-xs text-muted">{{ idx + 1 }}</div>
+                          <div class="flex-1 min-w-0">
+                            <div class="font-medium truncate">{{ item.geoName || item.name }}</div>
+                            <div class="text-xs font-mono text-muted">{{ item.geoCode }}</div>
+                          </div>
+                          <div class="flex items-center gap-md">
+                            <div class="w-24 h-2 rounded-full overflow-hidden" style="background: rgba(255,255,255,0.1);">
+                              <div class="h-full rounded-full" :style="{ width: (item.value || 0) + '%', background: 'var(--color-primary)' }"></div>
+                            </div>
+                            <span class="font-mono text-sm w-12 text-right">{{ item.value || 0 }}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div v-else-if="Array.isArray(regionResult) && regionResult.length === 0" class="text-muted text-center p-8">No regional data available</div>
+                    <div v-else-if="Array.isArray(regionResult)">
+                      <div class="grid gap-sm" style="max-height: 400px; overflow-y: auto;">
+                        <div v-for="(item, idx) in regionResult" :key="idx" class="flex items-center gap-md p-3 rounded" style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05);">
+                          <div class="w-6 text-center font-mono text-xs text-muted">{{ idx + 1 }}</div>
+                          <div class="flex-1">
+                            <div class="font-medium">{{ item.geoName || item.name || item.location }}</div>
+                            <div class="text-xs font-mono text-muted">{{ item.geoCode }}</div>
+                          </div>
+                          <div class="flex items-center gap-md">
+                            <div class="w-24 h-2 rounded-full overflow-hidden" style="background: rgba(255,255,255,0.1);">
+                              <div class="h-full rounded-full" :style="{ width: (item.value || 0) + '%', background: 'var(--color-primary)' }"></div>
+                            </div>
+                            <span class="font-mono text-sm w-12 text-right">{{ item.value || 0 }}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Related Queries/Topics Tab -->
+              <div v-else-if="activeTab === 'related'" class="grid gap-lg">
+                <div class="glass-card">
+                  <h2 class="font-bold mb-lg" style="font-size: 1.25rem;">🔗 Related Queries & Topics</h2>
+                  <form @submit.prevent="fetchRelated" class="grid gap-md">
+                    <div class="form-group">
+                      <label class="form-label">Keyword *</label>
+                      <input v-model="relatedForm.keyword" type="text" class="form-input" placeholder="e.g. javascript" required />
+                    </div>
+                    <button type="submit" :disabled="relatedLoading" class="btn btn-primary">
+                      <span v-if="relatedLoading" class="spinner"></span>
+                      {{ relatedLoading ? 'Fetching...' : 'Fetch Data' }}
+                    </button>
+                  </form>
+                </div>
+
+                <div v-if="relatedResult" class="grid gap-lg">
+                  <div v-if="relatedResult.error" class="alert alert-error">{{ relatedResult.error }}</div>
+                  <template v-else>
+                    <div class="grid grid-2">
+                      <div class="glass-card">
+                        <h3 class="font-semibold mb-lg">🔍 Top Queries</h3>
+                        <div class="grid gap-sm" style="max-height: 400px; overflow-y: auto;">
+                          <div v-for="(item, idx) in relatedResult.queries?.top" :key="'tq-'+idx" class="p-3 rounded" style="background: rgba(255,255,255,0.05);">
+                            <div class="font-medium">{{ item.query }}</div>
+                            <div class="flex justify-between text-sm mt-sm">
+                              <span class="text-secondary">Value: {{ item.value }}</span>
+                              <span v-if="item.link" class="badge badge-info">Has details</span>
+                            </div>
+                          </div>
+                          <div v-if="!relatedResult.queries?.top?.length" class="text-muted">No top queries</div>
+                        </div>
+                      </div>
+
+                      <div class="glass-card">
+                        <h3 class="font-semibold mb-lg">📈 Rising Queries</h3>
+                        <div class="grid gap-sm" style="max-height: 400px; overflow-y: auto;">
+                          <div v-for="(item, idx) in relatedResult.queries?.rising" :key="'rq-'+idx" class="p-3 rounded" style="background: rgba(255,255,255,0.05);">
+                            <div class="font-medium">{{ item.query }}</div>
+                            <div class="flex justify-between text-sm mt-sm">
+                              <span class="text-secondary">Value: {{ item.value }}</span>
+                              <span class="badge badge-success">{{ item.relatedQueries }}</span>
+                            </div>
+                          </div>
+                          <div v-if="!relatedResult.queries?.rising?.length" class="text-muted">No rising queries</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="glass-card">
+                      <h3 class="font-semibold mb-lg">📚 Related Topics</h3>
+                      <div class="flex flex-wrap gap-sm">
+                        <div v-for="(item, idx) in relatedResult.topics" :key="'rt-'+idx" class="p-3 rounded text-center" style="background: rgba(255,255,255,0.05); min-width: 150px;">
+                          <div class="font-medium">{{ item.topic?.title || item.topic }}</div>
+                          <div class="text-xs text-secondary mt-sm">{{ item.topic?.type }}</div>
+                          <div class="badge badge-info mt-sm">{{ item.value }}</div>
+                        </div>
+                        <div v-if="!relatedResult.topics?.length" class="text-muted">No topics found</div>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+
+              <!-- Trending Now Tab -->
+              <div v-else-if="activeTab === 'trending'" class="grid gap-lg">
+                <div class="glass-card">
+                  <h2 class="font-bold mb-lg" style="font-size: 1.25rem;">🔥 Trending Now</h2>
+                  <div class="map-container" style="width: 100%; overflow: hidden; border-radius: 8px;">
+<svg enable_background="new 0 0 1000 647" height="647" pretty_print="False" style="stroke-linejoin: round; stroke:#000; fill: #3b82f6; width: 100%; height: auto;" version="1.1" viewBox="0 0 1000 647" xmlns="http://www.w3.org/2000/svg">
+                        <g id="countries">
+                        <path d="M705.095473,347.358975L703.185541,347.101503L699.259904,349.734781L698.161758,348.598999L698.420314,345.662495L696.381534,343.613834L692.809190,346.703602L691.914707,348.301657L690.980523,347.628542L688.972844,348.746781L688.125371,348.323054L686.033561,347.587345L684.488245,347.564174L683.652811,347.455957L682.344409,346.520899L681.909851,347.764979L679.572241,348.438463L679.018582,351.205398L675.266223,352.766604L674.686909,354.312810L672.595672,354.766275L669.767179,353.474360L668.636641,357.694527L667.874589,360.130031L669.081805,360.621575L667.895801,362.437648L669.021466,367.138651L671.122018,367.686762L671.349186,369.770679L668.833711,372.682517L673.480983,374.311011L680.406385,373.822025L684.010834,372.494781L684.107864,369.760841L685.653897,367.928997L692.251661,365.986526L692.098448,364.018170L693.276139,362.026616L695.041314,361.187620L693.951194,358.982338L696.589497,359.086936L697.236317,356.586326L698.617671,355.165008L697.644933,352.022243L699.264491,350.523488L706.834993,348.754680L708.449535,348.364676L707.955785,347.364479L705.095473,347.358975Z" data-id="AF" data-name="Afghanistan" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('AF')"/>
+                        <path d="M533.912343,476.918513L536.711025,483.262952L535.858536,484.375514L537.129530,488.355179L537.812898,493.063148L534.668805,497.355167L532.283612,506.335245L532.544605,508.158632L535.539640,507.112288L539.410384,508.307418L550.652983,508.182051L552.574668,509.575824L559.289241,509.988263L564.386549,508.801668L562.576657,506.987947L560.705566,504.621497L560.833267,495.505393L566.608353,495.541271L566.613226,490.793957L566.320129,489.916505L565.057018,489.749969L561.447266,490.362855L561.595606,487.006235L560.466932,484.234058L560.875548,482.543134L560.262552,479.701652L553.854119,479.322996L548.460990,481.878069L545.965438,477.834577L545.281354,475.755476L537.096996,475.718592L534.176058,476.376303L533.912343,476.918513Z" data-id="AO" data-name="Angola" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('AO')"/>
+                        <path d="M553.540670,330.110215L553.727275,331.298434L553.727277,331.298446L553.581087,335.545473L553.822444,337.283016L555.414198,339.294452L555.885733,339.546622L557.175359,337.794017L557.341758,336.612640L558.243121,336.083697L558.298731,335.122411L557.148128,334.228055L556.754274,332.644773L557.106707,331.380914L557.106705,331.380897L556.920059,330.027374L556.256654,329.643620L555.665751,328.634798L554.919444,328.968091L554.743156,328.259226L553.540670,330.110215Z" data-id="AL" data-name="Albania" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('AL')"/>
+                        <path d="M653.759209,386.431356L649.790289,390.455790L643.650874,390.765421L643.548397,389.931799L643.054934,390.079584L643.160850,390.782445L644.223165,393.846511L652.560449,395.362890L653.119412,394.727848L653.191934,393.515431L654.999533,388.019845L656.415714,388.007913L655.511485,384.533579L653.759209,386.431356Z" data-id="AE" data-name="United Arab Emirates" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('AE')"/>
+                        <path d="M903.258864,583.545187L901.444386,583.220924L901.373154,584.904456L902.973506,588.135077L903.353028,590.613127L905.062736,593.865718L909.267854,591.535348L910.237153,592.575062L910.523513,589.533550L911.473606,588.242775L911.277253,583.849032L905.938444,584.812902L903.258864,583.545187Z" data-id="AU" data-name="Australia" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('AU')"/>
+                        <path d="M545.760485,303.993486L544.457959,304.211880L539.768693,304.961549L537.708128,303.608546L536.730230,305.543986L535.733844,306.073893L535.003466,308.629388L531.690968,309.240663L527.446580,309.008770L526.609426,309.235357L526.716775,309.962985L526.292537,310.962702L527.547480,311.703338L528.962658,311.813687L530.642985,312.390010L530.965464,311.618651L533.706387,310.911425L534.325975,312.324422L538.292029,313.367624L540.582915,313.679669L541.982472,312.764750L544.408082,312.664074L544.936803,311.980677L545.857515,309.353970L545.320338,308.462452L546.882280,308.454357L547.092822,306.763254L546.816351,305.318639L547.039076,304.786842L545.760485,303.993486Z" data-id="AT" data-name="Austria" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('AT')"/>
+                        <path d="M509.194017,292.929089L506.971353,293.803166L508.662286,295.424381L511.887213,299.217952L513.310561,298.882307L515.736888,300.839529L516.037438,298.429093L516.760363,298.265953L517.075389,295.321899L515.550854,294.294255L513.795282,292.354404L511.224484,293.277452L509.194129,292.929108L509.194017,292.929089Z" data-id="BE" data-name="Belgium" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('BE')"/>
+                        <path d="M755.565488,391.954888L754.346377,393.894387L752.827862,392.330006L754.924975,390.429485L756.203852,387.848966L749.393539,386.951249L749.148885,384.812503L745.628138,383.324250L744.648377,385.419766L746.650180,387.046490L744.300674,389.299612L746.007803,390.115422L745.535838,391.943859L746.928658,396.685365L748.001722,396.953195L750.370577,397.341229L750.989162,394.437052L753.543764,394.557374L755.390347,399.261646L756.182640,400.809659L756.001479,398.418145L756.969488,398.869256L757.026244,396.728662L755.565488,391.954888Z" data-id="BD" data-name="Bangladesh" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('BD')"/>
+                        <path d="M562.839226,322.348738L562.154999,323.225215L562.403809,324.629350L563.751338,326.277803L562.528214,329.113746L562.072014,329.643620L563.461108,330.844504L563.658035,333.299839L565.709570,333.406617L567.929942,332.389776L569.884017,333.681884L572.404938,333.333433L572.435179,331.487013L575.260520,330.313258L577.648436,330.814416L576.753093,328.675245L577.765962,325.965513L579.205362,324.381449L575.556340,322.576766L570.915948,324.454401L563.637109,323.934713L562.839226,322.348738Z" data-id="BG" data-name="Bulgaria" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('BG')"/>
+                        <path d="M551.475850,328.403495L551.882110,326.319853L552.783963,325.433880L553.302244,325.084880L553.955344,324.915522L554.359607,323.107934L553.022372,321.619261L553.716908,319.904363L552.711399,319.915187L552.711394,319.915184L551.457030,319.047402L545.258135,319.351463L544.263039,318.448829L543.682434,320.077595L549.021100,326.971621L551.475850,328.403495Z" data-id="BA" data-name="Bosnia and Herzegovina" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('BA')"/>
+                        <path d="M578.147633,270.269966L575.168219,272.182379L573.481586,273.010221L573.742148,275.197562L571.468318,276.746210L570.824651,279.446824L567.813563,281.228439L565.132836,281.196444L565.253228,283.268499L566.006681,286.865492L564.343409,287.797351L565.199051,289.896621L565.251938,291.893321L566.577682,291.719235L568.097630,290.505020L573.047888,290.757283L576.143394,291.831502L580.411145,291.788010L581.138082,292.829365L584.744107,293.045735L585.777041,289.812287L588.157919,289.544607L588.157935,289.544605L587.475714,286.632202L586.824451,285.105670L587.358189,284.673882L589.596045,284.834360L590.675273,283.820804L587.044310,280.041517L585.305506,276.915656L585.628271,273.324908L582.916873,272.152047L581.461564,272.740006L581.067567,271.515228L578.147633,270.269966Z" data-id="BY" data-name="Belarus" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('BY')"/>
+                        <path d="M342.514118,454.255863L337.640252,455.908437L336.278891,455.770811L333.661657,451.781207L334.872241,448.437326L332.998355,444.859896L331.556446,444.983021L331.923642,445.768702L330.909340,446.830762L325.812677,448.303425L325.012070,448.960573L320.233729,448.165852L321.475056,448.886528L322.266633,454.109736L318.739794,456.387813L316.046598,457.416436L314.519627,455.949294L313.996209,456.291195L311.767668,454.731067L306.363791,454.669052L306.398117,456.405015L308.023265,456.691853L305.812998,457.924120L305.798880,459.939274L307.397943,463.742613L306.151170,471.357892L303.651891,471.227391L297.835456,474.075360L297.202825,477.854921L295.526368,478.661157L294.797638,480.353193L297.493056,484.582584L296.906933,485.789145L298.747640,485.952187L299.796411,487.453427L302.243950,487.526210L304.519645,485.867611L304.334399,490.149067L305.596149,490.473567L307.160599,489.986865L309.222741,490.226019L310.650818,490.164253L315.155913,487.109100L318.784941,486.632406L318.607865,491.724725L321.619669,494.264616L324.725566,494.733588L328.839459,497.188301L332.195097,498.006661L332.894445,501.733293L332.085096,501.781239L333.151711,505.135434L338.468949,505.254732L340.529228,510.698722L339.543447,515.968907L338.676482,516.579280L339.496652,518.225077L339.312266,522.269282L342.240083,522.844304L343.372197,522.257681L347.381033,528.029741L348.421277,527.539143L349.042227,531.570489L348.497669,533.343008L349.871212,532.753500L351.262670,534.532232L351.206129,537.007741L343.878130,543.062123L340.177655,547.408825L341.977944,547.066844L344.759141,549.556233L345.790140,549.461891L352.424094,555.576556L351.201112,557.144575L351.969041,559.028012L353.803871,557.126591L355.068631,553.990760L359.393066,549.884064L362.470370,544.241282L365.556130,537.793871L365.498657,533.767444L367.846371,530.722692L371.110426,528.296072L374.216609,527.409580L376.170040,526.063347L380.533029,524.904173L383.546195,524.911333L384.195523,523.109714L386.440402,521.811991L386.911938,518.734916L389.724021,514.875743L390.215764,510.955985L392.160596,503.429895L391.963740,498.056393L395.485133,493.439133L397.252099,490.238285L402.572491,484.480277L403.676943,479.848031L402.275237,474.605692L401.270108,473.727077L396.761932,472.812363L393.219829,469.696587L389.119839,467.397455L384.976279,467.505659L379.578708,466.037168L376.353709,466.892790L376.808475,465.356136L375.454783,463.729996L367.358282,461.038881L365.251710,462.859045L365.151670,460.078873L360.249139,459.643310L359.386473,458.807301L361.472550,456.523995L361.397735,454.608900L359.914478,454.150821L357.672752,447.756962L356.727962,447.888381L353.172745,453.531137L351.844779,453.729485L349.987662,453.584705L348.776505,453.012131L347.187761,452.423908L345.878213,452.707738L344.758926,452.461064L344.696867,454.383630L343.188958,454.156486L342.514118,454.255863Z" data-id="BR" data-name="Brazil" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('BR')"/>
+                        <path d="M817.841079,445.819050L816.742932,446.860236L818.006474,448.301557L819.914256,447.442286L820.200617,444.293741L817.841079,445.819050Z" data-id="BN" data-name="Brunei Darussalam" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('BN')"/>
+                        <path d="M753.104907,378.351184L751.639565,378.274691L749.657398,377.546335L748.159665,378.344445L746.324835,380.672677L746.384171,381.297426L748.904948,382.477965L755.253329,382.108559L755.448106,380.193887L754.319145,379.195024L753.104907,378.351184Z" data-id="BT" data-name="Bhutan" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('BT')"/>
+                        <path d="M569.571285,509.205223L568.007766,509.861439L565.395978,511.011377L564.336099,509.808731L557.995314,510.926555L557.913477,521.444413L555.179720,521.548476L555.180580,530.363903L555.929303,530.822873L557.573656,533.740046L557.936982,536.712573L559.923592,536.395668L563.302735,532.608493L564.655711,531.896991L567.149544,533.130498L569.406892,533.282710L571.948739,530.145826L573.457794,529.901546L575.215230,526.735659L577.705336,524.482852L581.629683,522.272685L579.861498,520.922314L577.716802,520.464611L575.706400,517.214468L572.567611,513.975632L571.137526,511.756071L570.069908,509.422767L569.571285,509.205223Z" data-id="BW" data-name="Botswana" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('BW')"/>
+                        <path d="M523.637322,307.975809L523.067897,308.871470L520.708932,308.842660L519.947453,309.544379L516.744597,312.493530L516.703607,314.317879L518.027918,313.688299L518.980591,315.445861L520.173904,316.299283L524.867899,315.263013L525.468569,313.645874L527.520821,314.149655L528.742656,313.471306L528.962658,311.813687L527.547480,311.703338L526.292537,310.962702L526.716775,309.962985L526.609426,309.235357L523.637322,307.975809Z" data-id="CH" data-name="Switzerland" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('CH')"/>
+                        <path d="M806.023895,406.678783L807.884523,403.690629L807.264648,402.565136L802.639878,403.321936L801.273000,404.656001L801.353404,407.178325L803.627665,408.084126L806.023895,406.678783Z" data-id="CN" data-name="China" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('CN')"/>
+                        <path d="M483.866852,430.922032L482.789918,430.071914L481.000234,431.157494L478.090620,430.711127L477.729086,430.967178L477.176071,431.185594L478.277800,435.551867L477.196996,436.819967L477.033607,438.041228L476.593747,438.044410L476.465759,438.858073L479.004308,443.570257L478.610455,447.308971L479.146342,447.382061L483.818122,445.558232L487.103532,445.072174L490.816763,445.584416L492.078585,445.556074L491.001794,442.055680L491.725077,438.901430L492.893810,436.550144L492.157986,432.555401L490.259807,431.829687L486.743073,432.050224L486.258352,431.118837L485.011149,430.504324L483.866852,430.922032Z" data-id="CI" data-name="Côte d'Ivoire" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('CI')"/>
+                        <path d="M521.458658,349.223682L520.330700,348.415637L517.367052,348.442507L514.755264,349.809708L513.356425,349.295349L504.068474,350.193039L499.646507,352.658800L496.647960,353.253180L493.981781,355.113467L496.372564,364.803277L492.742890,365.355563L489.883725,366.848148L489.764623,369.250413L486.521853,370.526955L485.461042,372.134698L480.421350,373.480819L475.942484,375.825691L475.966132,379.556296L475.967422,379.765858L475.913962,380.371584L486.345206,387.855449L495.700949,394.474210L505.056691,400.987701L508.727212,403.697555L508.759030,405.568032L511.835617,405.280675L515.746634,403.969584L523.776776,398.149303L533.280429,392.426347L532.063323,390.528255L529.874197,389.114023L528.577547,389.672330L525.847230,384.413587L526.947956,383.120736L526.858093,378.025606L527.195763,373.973447L526.298557,371.149622L525.115563,365.328239L521.113534,361.235491L520.869024,358.723704L522.578876,356.849370L523.231716,354.054646L522.791999,350.788248L523.355404,349.013048L521.458658,349.223682Z" data-id="DZ" data-name="Algeria" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('DZ')"/>
+                        <path d="M540.411644,294.448389L536.993086,295.631002L533.947744,297.666818L534.726852,300.762891L536.142173,301.787779L537.708128,303.608546L539.768693,304.961549L544.457959,304.211880L545.760485,303.993486L547.039076,304.786842L547.432069,303.862276L548.660784,303.933658L551.461903,300.986763L552.288880,300.981577L551.012439,298.868263L548.950441,298.607507L548.687299,297.250701L546.785250,296.763944L546.371187,297.886209L545.037560,295.786510L542.963952,295.405226L541.649387,293.988034L540.411644,294.448389Z" data-id="CZ" data-name="Czech Republic" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('CZ')"/>
+                        <path d="M537.851022,280.427370L534.719685,278.551876L533.160467,279.854675L530.340429,280.742971L530.369954,279.060755L527.567258,277.948299L527.518242,276.089298L525.743607,276.823736L523.647355,276.187683L523.774626,278.908181L524.408690,280.685893L522.525416,282.999603L522.011028,281.968096L519.692910,282.222909L519.151289,283.212389L519.669691,284.782037L518.275581,290.668667L516.609443,290.670523L517.075389,295.321899L516.760363,298.265953L517.314166,299.240650L517.157656,301.120001L518.466489,302.234417L522.463214,303.014738L521.060935,305.890936L520.708932,308.842660L523.067897,308.871470L523.637322,307.975809L526.609426,309.235357L527.446580,309.008770L531.690968,309.240663L535.003466,308.629388L535.733844,306.073893L536.730230,305.543986L537.708128,303.608546L536.142173,301.787779L534.726852,300.762891L533.947744,297.666818L536.993086,295.631002L540.411644,294.448389L541.649387,293.988034L540.512544,291.147821L539.035449,285.533309L539.808681,284.299967L539.160714,281.927131L537.851022,280.427370Z" data-id="DE" data-name="Germany" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('DE')"/>
+                        <path d="M490.244185,325.344603L487.941331,325.544920L484.990224,324.892019L481.266530,324.916251L477.872624,324.224565L473.948994,326.978973L475.081825,328.619182L474.942084,331.287185L477.080331,329.792829L477.775594,331.621035L481.504734,331.276694L482.279972,333.137911L480.998515,334.136573L480.400926,339.233535L479.202668,339.530153L480.313714,341.679725L479.327217,348.487254L481.916360,349.025242L485.086537,352.459527L487.882926,349.943503L494.046850,349.956280L496.010671,347.283890L498.104631,346.586792L498.704441,344.299999L500.308663,342.718547L499.226999,340.678384L500.295907,337.743509L502.247976,334.490991L505.801688,333.712852L508.429958,331.244157L508.281618,329.069932L505.066581,329.556861L501.945850,327.853307L500.937567,328.669016L495.832090,326.950935L494.726634,325.471030L490.244185,325.344603Z" data-id="ES" data-name="Spain" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('ES')"/>
+                        <path d="M567.431318,262.001094L569.793580,261.079149L571.008965,261.719330L573.396165,263.643682L575.683325,263.653278L576.871765,262.009026L576.049374,257.091715L578.022798,253.987407L577.605188,253.036723L577.605153,253.036642L574.742978,253.198122L571.733896,252.294133L568.239377,253.088698L564.732533,254.603435L564.973173,257.688179L566.733332,259.571109L567.753223,258.905481L567.431318,262.001094Z" data-id="EE" data-name="Estonia" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('EE')"/>
+                        <path d="M580.474207,185.535886L576.915049,182.316120L572.608744,185.063626L571.248602,190.859553L568.603993,194.264725L565.626299,192.413522L562.004652,192.794349L558.922476,188.682564L557.260207,190.749675L560.957099,194.513736L565.286335,199.615853L565.359574,210.626016L566.295621,213.300597L570.152606,216.494472L570.441116,219.303999L568.589661,220.676492L562.244576,227.628820L559.729818,231.533513L558.407370,235.078928L559.754326,240.435989L559.136888,246.110438L561.823061,247.962459L563.428717,250.999622L567.940977,249.831223L572.818284,247.782514L577.851669,247.334930L577.851681,247.334916L586.366245,236.577882L587.409355,233.502900L583.303991,229.286768L584.437824,225.181591L581.940982,220.373304L583.808148,214.665833L580.582416,206.786372L583.141891,201.362036L578.894350,196.421735L579.299239,191.071876L580.474207,185.535886Z" data-id="FI" data-name="Finland" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('FI')"/>
+                        <path d="M478.998719,275.370121L479.570437,277.952133L478.998719,280.500885L482.810270,281.407902L484.296680,278.149452L481.323788,275.169959L478.998719,275.370121Z M491.665669,257.569672L488.319490,258.017564L486.104852,257.596243L483.950338,261.868741L482.943131,267.176958L484.343690,269.741758L484.506219,274.497222L485.999509,272.179066L486.911621,273.533191L485.903697,275.709523L486.564778,277.015737L491.832068,280.854761L491.424169,283.574297L487.297449,283.152528L486.770448,286.182955L488.289392,288.641005L485.391243,290.041910L488.046315,293.531099L483.978788,298.129084L485.453016,298.991724L487.401430,297.338977L489.967068,297.831551L491.800824,295.790244L493.094033,296.650412L497.815833,295.447953L501.526341,295.488519L504.021177,293.179159L502.913715,290.871823L504.326600,289.552188L504.663698,286.643802L501.303473,285.769314L498.806057,278.580484L496.907591,277.812555L491.349497,271.240596L493.842900,266.746065L494.565968,262.565501L491.527004,262.538420L488.701305,263.247935L491.665669,257.569672Z" data-id="GB" data-name="United Kingdom" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('GB')"/>
+                        <path d="M611.152793,324.972917L610.814549,325.424455L611.830714,326.591637L613.367431,327.028275L614.970507,328.421883L615.663047,330.980142L615.249558,332.568580L618.204607,332.392459L620.876018,334.206281L624.730422,333.631564L625.409777,333.028338L629.349459,333.876584L627.983584,331.874165L628.703356,331.361286L626.960110,330.496621L626.111060,328.957982L623.524353,328.169613L621.842449,328.761551L621.356582,328.060745L617.580145,326.242994L613.496996,325.626181L611.152793,324.972917Z" data-id="GE" data-name="Georgia" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('GE')"/>
+                        <path d="M721.105879,369.296425L718.381009,367.243325L717.603191,363.635725L719.593671,364.077898L719.684538,362.394247L718.581232,360.696871L718.861860,357.970591L715.880870,354.006504L713.202436,356.854772L710.110943,357.355413L705.903962,356.533129L704.544250,357.984820L706.490156,363.152155L708.728586,364.776326L706.363601,366.667800L706.406455,368.982470L703.714119,372.211645L701.975459,375.444565L699.074157,378.751389L695.853673,378.512718L692.797008,381.789331L694.612346,383.183756L694.928375,385.560904L696.486590,387.118815L697.037240,389.741717L690.933799,389.733772L689.086787,391.759684L692.339948,394.322216L693.159043,395.501475L691.825560,396.584836L695.448640,400.197266L697.403432,400.553000L701.439572,398.774085L701.967576,405.125133L703.945873,414.488726L706.468801,418.438063L707.636316,423.791249L709.109827,426.517944L712.429348,434.643907L715.055612,437.261956L717.102561,434.549100L719.631365,433.752858L718.787188,432.826347L720.049584,430.678788L721.484827,430.542279L721.497440,425.738514L722.672694,423.039243L721.948193,416.948142L722.779757,414.752560L727.956037,412.853372L727.960336,411.520861L735.913226,404.330476L739.904505,402.346260L741.385039,400.594918L741.225663,398.358305L746.531508,397.776576L746.928658,396.685365L745.535838,391.943859L746.007803,390.115422L744.300674,389.299612L746.650180,387.046490L744.648377,385.419766L745.628138,383.324250L749.148885,384.812503L749.393539,386.951249L756.203852,387.848966L754.924975,390.429485L752.827862,392.330006L754.346377,393.894387L755.565488,391.954888L757.026244,396.728662L758.394699,396.018260L758.835849,390.587050L761.003477,391.278499L763.911229,384.700736L763.826954,382.930487L767.417500,380.781045L769.399524,381.344757L770.144377,378.847557L769.935125,377.656108L766.944532,377.185188L767.881296,375.858332L766.580776,373.883755L764.603626,375.222201L762.277195,374.441830L759.080359,376.460414L756.555855,378.802558L754.319145,379.195024L755.448106,380.193887L755.253329,382.108559L748.904948,382.477965L746.384171,381.297426L746.324835,380.672677L746.092077,378.205817L744.400570,378.866365L744.186158,380.215125L744.233598,383.423083L741.923937,383.474849L736.444384,382.456864L734.844748,380.873664L731.042943,380.469153L722.123908,375.973897L723.200842,373.000063L724.960714,371.547967L721.105879,369.296425Z" data-id="IN" data-name="India" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('IN')"/>
+                        <path d="M476.902466,277.623073L473.129039,281.342993L474.577469,286.069862L472.328719,290.810388L476.254499,291.487466L481.171220,288.827951L483.267616,284.739858L482.810270,281.407902L478.998719,280.500885L479.570437,277.952133L478.998719,275.370121L476.902466,277.623073Z" data-id="IE" data-name="Ireland" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('IE')"/>
+                        <path d="M624.235382,339.229529L622.336200,340.254481L623.202018,344.339166L622.659395,345.431064L624.176252,348.234467L624.176272,348.234513L625.973326,352.354346L627.791960,353.381128L628.001213,355.368275L626.605240,356.535659L625.962433,359.157366L627.883544,362.318536L631.281893,364.125978L632.708967,366.613894L632.254345,368.966171L634.702457,372.370526L635.737971,371.118991L637.500566,372.181861L638.993139,371.662516L642.891974,378.900413L645.562382,379.792863L648.362211,382.189184L651.751387,383.218504L658.007467,381.711107L659.190318,385.506492L665.344352,386.612481L670.561909,387.538151L671.607025,383.963500L675.607621,382.362657L674.051125,380.424125L673.974590,377.662210L671.323244,376.274847L670.206753,374.359663L668.833711,372.682517L671.349186,369.770679L671.122018,367.686762L669.021466,367.138651L667.895801,362.437648L669.081805,360.621575L667.874589,360.130031L668.636641,357.694527L669.767179,353.474360L669.523815,350.586783L667.456370,350.463299L664.286623,347.388930L662.071698,347.006919L659.005001,345.228175L653.960436,345.457334L651.987728,347.460738L649.550651,348.135362L649.284929,348.948480L644.953400,349.865397L641.010421,349.268387L639.084007,347.523057L636.454303,346.795041L635.576875,344.201462L633.156997,342.521127L634.113253,340.754413L632.253771,339.966246L628.982837,342.604415L627.978568,342.708992L626.076232,342.235846L624.675529,340.585934L624.235382,339.229529Z" data-id="IR" data-name="Iran" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('IR')"/>
+                        <path d="M459.760376,210.211024L455.158824,209.718053L450.635814,213.389749L447.146168,211.451428L442.932021,215.165014L438.609162,210.526121L434.405693,211.548477L432.531735,215.979107L438.352613,217.534422L438.471930,219.478276L433.561086,220.749801L439.597738,223.917277L436.867277,226.731643L448.257214,229.637833L458.647825,224.161259L462.253635,219.203507L459.119862,214.647098L459.760376,210.211024Z" data-id="IS" data-name="Iceland" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('IS')"/>
+                        <path d="M598.605088,361.500439L598.349685,362.081106L597.421520,362.074948L597.344986,362.109245L596.948266,362.946020L596.385720,365.425679L595.034607,368.206573L595.034611,368.206585L596.581684,372.900349L596.857255,373.729162L598.239326,368.593218L598.174543,367.330568L596.870584,367.771444L597.001582,366.100291L597.582043,363.917633L598.585309,364.372964L599.068597,363.335834L599.015567,363.313349L599.391648,362.811501L599.349225,361.456812L598.605088,361.500439Z" data-id="IL" data-name="Israel" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('IL')"/>
+                        <path d="M543.045504,344.516211L538.110868,345.207977L534.865302,344.885876L534.477182,346.689761L541.879565,350.143490L542.046681,347.280460L543.045504,344.516211Z M525.543814,333.772204L522.631619,334.728785L523.264680,336.819119L523.375756,341.173036L524.425889,342.120115L526.818249,341.153254L527.207802,336.375643L525.543814,333.772204Z" data-id="IT" data-name="Italy" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('IT')"/>
+                        <path d="M873.417432,358.549966L871.380802,357.826168L870.240518,359.234863L868.663527,358.847860L867.129247,360.838385L867.106888,362.410822L868.914487,363.351078L869.650598,361.416522L871.072512,360.644355L872.210933,361.709654L873.772301,359.696813L873.417432,358.549966Z" data-id="JP" data-name="Japan" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('JP')"/>
+                        <path d="M795.365913,418.571725L794.111114,420.544532L791.822520,419.423318L789.222771,419.012425L785.636668,419.559214L783.860744,421.933963L784.517597,425.368662L785.920306,428.294002L787.047977,429.765803L789.369535,430.177741L791.770207,429.040952L794.681685,428.836157L793.463720,427.122960L798.125611,424.941193L798.467151,421.531040L797.824201,419.625820L795.365913,418.571725Z" data-id="KH" data-name="Cambodia" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('KH')"/>
+                        <path d="M851.844488,349.195189L849.784497,349.778685L851.009914,353.356690L850.806108,357.741772L853.304384,357.453835L855.521315,356.055124L858.032777,355.404795L859.078180,353.535557L859.056395,349.575470L858.369874,347.321164L855.975795,343.167134L852.435699,344.428069L851.355181,346.017281L849.943586,346.210580L851.844488,349.195189Z" data-id="KR" data-name="Republic of Korea" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('KR')"/>
+                        <path d="M529.157549,375.008626L531.629023,375.314803L532.319700,376.822264L534.281229,376.740364L533.387749,374.350048L533.635269,373.623506L533.056527,372.213548L531.193032,371.946887L529.157549,375.008626Z" data-id="KW" data-name="Kuwait" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('KW')"/>
+                        <path d="M600.029726,359.634797L601.542077,358.373783L601.088458,357.055675L599.840968,356.883867L599.788798,357.001349L598.409308,359.365790L597.421520,362.074948L598.349685,362.081106L598.605088,361.500439L599.349225,361.456812L600.029726,359.634797Z" data-id="LB" data-name="Lebanon" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('LB')"/>
+                        <path d="M725.256821,442.204467L726.419750,441.410182L726.837538,438.500464L722.288587,432.044333L721.033214,436.602782L721.524958,440.623675L722.844826,442.842554L725.256821,442.204467Z" data-id="LK" data-name="Sri Lanka" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('LK')"/>
+                        <path d="M492.777001,355.077171L489.904364,354.327053L487.266921,354.562212L485.594906,353.115370L483.553260,353.098944L480.828174,358.679825L475.988634,361.580133L474.204684,363.811790L472.779042,368.341540L473.472156,372.348779L467.580978,378.011546L465.001867,378.358816L461.798582,382.789917L459.951068,383.918836L458.884094,387.460684L455.672496,391.664590L452.924981,397.193672L452.794126,398.576599L459.088474,398.343286L460.557829,395.923227L461.473237,391.762580L465.328789,388.480483L466.632891,384.609511L468.402939,381.968305L475.607536,381.229720L475.543954,379.556296L475.966132,379.556296L475.942484,375.825691L480.421350,373.480819L485.461042,372.134698L486.521853,370.526955L489.764623,369.250413L489.883725,366.848148L492.742890,365.355563L496.372564,364.803277L493.981781,355.113467L492.777001,355.077171Z" data-id="MA" data-name="Morocco" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('MA')"/>
+                        <path d="M176.274796,366.853198L179.610943,373.553736L183.373549,376.695817L182.241005,379.289851L182.531164,381.163048L188.535854,384.667726L188.864997,388.577309L194.098463,392.549377L194.829772,394.382709L194.437423,390.018590L193.100070,389.918039L190.433532,382.653622L187.257622,379.168458L184.963152,375.127360L182.904952,372.934367L181.224983,367.641347L181.669430,366.319177L186.184055,368.363484L187.124474,372.068493L191.647126,378.663307L193.138982,378.918651L193.830376,381.100631L196.881451,383.335375L196.458646,385.244739L199.349127,387.249962L200.698305,389.155544L203.486955,391.530010L208.047014,398.577215L207.681037,401.221998L206.755739,401.511009L208.806415,404.808126L211.786473,406.473285L212.941734,407.807885L215.778612,408.731700L232.199569,415.460593L235.825086,414.091406L241.069086,415.570281L244.207876,418.662718L244.203719,416.617547L245.538565,414.269667L249.098296,414.261016L247.606726,410.830046L247.608804,409.192647L250.198091,409.187604L252.763155,409.219669L252.741442,408.790838L254.574122,407.239307L255.101339,407.200845L255.682015,407.152102L256.385017,407.902749L259.134325,400.278788L259.228417,398.847023L254.425066,398.363928L249.613760,399.833418L248.245735,404.902202L246.481707,406.099676L238.111816,408.239800L236.965441,407.017335L234.020497,406.240522L230.447007,400.914732L228.819781,394.053076L229.022512,389.997916L230.583809,385.105708L229.502174,385.198160L225.369684,383.561221L223.982942,379.920659L219.995783,374.113295L218.041032,372.842135L215.773432,372.903802L214.026137,375.417911L209.600351,371.746032L208.680609,370.066850L204.602978,366.466030L199.798168,366.464942L199.792787,367.807867L192.077872,367.832221L181.562515,363.941419L181.822141,363.297472L175.148114,363.908325L176.274796,366.853198Z" data-id="MX" data-name="Mexico" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('MX')"/>
+                        <path d="M780.537927,397.300542L778.503590,398.169645L775.242975,396.497976L776.050318,394.003507L774.294029,393.419740L773.632590,390.633436L770.705060,391.136968L771.037571,387.521615L773.664695,384.955550L773.694793,380.018198L771.557263,377.421871L769.935125,377.656108L770.144377,378.847557L769.399524,381.344757L767.417500,380.781045L763.826954,382.930487L763.911229,384.700736L761.003477,391.278499L758.835849,390.587050L758.394699,396.018260L757.026244,396.728662L756.969488,398.869256L756.001479,398.418145L756.182640,400.809659L758.151048,403.221374L761.608303,408.037958L762.187044,410.764458L761.231075,414.352290L764.505306,415.285228L769.484228,411.775757L770.683848,414.171518L772.088707,421.231641L773.214658,422.708638L772.989353,425.804388L773.921817,427.480498L773.069328,429.645269L773.336627,431.737806L776.203674,426.201931L775.119430,423.612618L774.845969,420.697612L772.996233,418.424288L774.306785,413.948459L770.070422,407.360341L771.240517,406.828993L772.505062,403.654473L774.463008,403.522537L776.081706,402.242967L777.670019,401.559109L778.261086,400.467926L780.621055,398.534104L780.537927,397.300542Z" data-id="MM" data-name="Myanmar" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('MM')"/>
+                        <path d="M551.853750,278.702880L551.644640,277.536320L548.876629,276.724178L541.055597,280.544590L539.160714,281.927131L539.808681,284.299967L539.035449,285.533309L540.512544,291.147821L541.649387,293.988034L542.963952,295.405226L545.037560,295.786510L546.371187,297.886209L546.785250,296.763944L548.687299,297.250701L548.950441,298.607507L551.012439,298.868263L552.288880,300.981577L552.445390,301.239270L553.585673,300.659595L554.984370,302.170027L559.928895,301.093096L562.564618,302.727162L563.170017,302.974085L562.454545,301.064643L564.973030,297.483776L566.646764,295.752906L565.251938,291.893321L565.199051,289.896621L564.343409,287.797351L566.006681,286.865492L565.253228,283.268499L565.132836,281.196444L564.466810,279.740474L563.044322,279.232381L557.944291,279.303765L554.528457,278.763126L551.853750,278.702880Z" data-id="PL" data-name="Poland" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('PL')"/>
+                        <path d="M538.815877,424.588047L531.972170,422.120017L528.053269,422.267440L525.002767,423.550296L521.646125,422.078553L517.876282,421.653018L515.096231,420.587862L512.115528,420.926134L510.208176,424.328565L510.015549,426.860902L509.907483,427.801189L510.531227,429.477381L507.554394,435.744988L507.465390,442.032394L509.912929,442.033836L511.996999,441.999376L513.960534,443.836560L516.358483,447.592983L520.696032,447.176725L523.575406,446.175403L525.608023,441.514251L530.671363,440.956094L532.576709,440.014905L533.888838,436.308572L535.372095,435.153340L537.644349,429.297204L539.980812,427.109501L540.429559,425.655852L539.331699,424.525295L538.815877,424.588047Z" data-id="NG" data-name="Nigeria" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('NG')"/>
+                        <path d="M516.846644,283.080720L513.052005,285.023469L510.623241,291.705385L509.194129,292.929108L509.194017,292.929204L511.224484,293.277452L513.795282,292.354404L515.550854,294.294255L517.075389,295.321899L516.609443,290.670523L518.275581,290.668667L519.669691,284.782037L519.151289,283.212389L516.846644,283.080720Z" data-id="NL" data-name="Netherlands" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('NL')"/>
+                        <path d="M741.166901,378.559622L738.029544,377.838712L733.623200,375.830109L732.692456,374.305750L726.110457,370.779444L724.960714,371.547967L723.200842,373.000063L722.123908,375.973897L731.042943,380.469153L734.844748,380.873664L736.444384,382.456864L741.923937,383.474849L744.233598,383.423083L744.186158,380.215125L744.400570,378.866365L741.166901,378.559622Z" data-id="NP" data-name="Nepal" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('NP')"/>
+                        <path d="M711.319592,352.625450L710.498777,349.981654L708.449535,348.364676L706.834993,348.754680L699.264491,350.523488L697.644933,352.022243L698.617671,355.165008L697.236317,356.586326L696.589497,359.086936L693.951194,358.982338L695.041314,361.187620L693.276139,362.026616L692.098448,364.018170L692.251661,365.986526L685.653897,367.928997L684.107864,369.760841L684.010834,372.494781L680.406385,373.822025L673.480983,374.311011L668.833711,372.682517L670.206753,374.359663L671.323244,376.274847L673.974590,377.662210L674.051125,380.424125L675.607621,382.362657L671.607025,383.963500L670.561909,387.538151L674.467910,387.108676L678.974008,387.051560L684.083929,386.474364L686.226762,388.805665L687.053883,390.993033L689.086787,391.759684L690.933799,389.733772L697.037240,389.741717L696.486590,387.118815L694.928375,385.560904L694.612346,383.183756L692.797008,381.789331L695.853673,378.512718L699.074157,378.751389L701.975459,375.444565L703.714119,372.211645L706.406455,368.982470L706.363601,366.667800L708.728586,364.776326L706.490156,363.152155L704.544250,357.984820L705.903962,356.533129L710.110943,357.355413L713.202436,356.854772L715.880870,354.006504L711.319592,352.625450Z" data-id="PK" data-name="Pakistan" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('PK')"/>
+                        <path d="M862.327857,329.363008L860.536929,327.135372L859.434196,329.250476L855.150680,330.863211L855.583948,332.823674L853.185855,332.688985L851.869284,331.525477L849.963795,334.150364L846.907130,336.120869L844.648634,338.451378L845.957323,339.419312L847.757613,340.398705L845.887095,344.949454L848.596630,345.542126L849.943586,346.210580L851.355181,346.017281L852.435699,344.428069L855.975795,343.167134L854.404967,341.605360L853.711853,339.071391L856.762499,337.504317L859.735176,334.975350L859.630263,332.325961L861.662307,329.794573L862.716124,330.019361L862.716156,330.019368L862.716166,330.019370L862.716159,330.019358L862.327902,329.363064L862.327857,329.363008Z" data-id="KP" data-name="Dem. Rep. Korea" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('KP')"/>
+                        <path d="M475.064196,332.539667L475.618715,333.866776L474.904677,339.077729L473.798934,340.383962L475.482415,344.392293L475.319169,349.282271L478.212588,349.388129L479.327217,348.487254L480.313714,341.679725L479.202668,339.530153L480.400926,339.233535L480.998515,334.136573L482.279972,333.137911L481.504734,331.276694L477.775594,331.621035L477.080331,329.792829L474.942084,331.287185L475.064196,332.539667Z" data-id="PT" data-name="Portugal" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('PT')"/>
+                        <path d="M643.130322,387.117072L643.081448,385.317975L640.737389,386.298410L640.920987,388.527440L641.759430,389.132933L642.528219,388.916204L643.130322,387.117072Z" data-id="QA" data-name="Qatar" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('QA')"/>
+                        <path d="M572.658191,306.358251L568.966315,308.360928L567.678695,307.350853L564.184606,306.876053L562.987280,307.763490L561.293337,308.629175L559.980778,311.404634L558.304034,314.144883L556.080366,314.900997L557.583545,316.467726L559.584201,318.655919L559.801910,320.272087L562.331287,321.673010L562.839226,322.348738L563.637109,323.934713L570.915948,324.454401L575.556340,322.576766L579.205362,324.381449L579.981317,319.705208L580.823774,320.071735L582.168723,319.228793L582.104228,318.214248L580.846275,317.536614L579.542889,318.171969L578.305289,317.444226L577.808529,315.631650L578.101339,313.922006L578.012622,312.150575L574.673753,306.764220L573.828286,306.358897L572.658191,306.358251Z" data-id="RO" data-name="Romania" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('RO')"/>
+                        <path d="M898.405349,295.568041L897.260623,291.096426L897.331568,286.638121L895.650667,279.049931L894.416364,279.717185L895.517950,281.903130L892.954175,284.050458L892.708805,290.293823L894.333809,294.668624L894.211267,300.473091L893.569607,303.684371L893.885779,308.185145L893.576487,312.169003L894.089872,315.543208L895.908364,312.432888L898.009489,314.859220L898.087744,312.044169L895.384085,307.848742L897.090498,301.789977L901.195862,303.189715L898.405349,295.568041Z" data-id="RU" data-name="Russian Federation" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('RU')"/>
+                        <path d="M624.001048,374.755023L616.181162,368.301751L612.048710,366.023834L608.707977,365.137243L608.179399,365.630859L602.624888,367.267702L605.389173,370.503417L604.015558,372.124024L601.899240,372.567261L600.036605,374.695922L596.949985,374.190170L596.606582,375.457588L596.052206,378.294831L597.432986,378.279726L600.536375,382.941143L603.960235,389.957901L606.759061,391.770327L608.349811,395.114532L608.552471,398.964944L610.389307,401.792805L613.544579,404.307215L618.287878,412.222325L618.647764,413.457120L620.315908,409.884392L622.206922,410.377670L631.648085,411.230604L633.635699,408.174715L636.224268,406.859468L644.221159,405.736317L652.541531,402.794051L654.390550,396.852034L653.119412,394.727848L652.560449,395.362890L644.223165,393.846511L643.160850,390.782445L643.054934,390.079584L642.528219,388.916204L641.759430,389.132933L640.920987,388.527440L640.506208,387.777968L638.988410,384.877619L639.096906,382.570296L635.367049,379.452317L634.281229,376.740364L632.319700,376.822264L631.629023,375.314803L629.157549,375.008626L624.001048,374.755023Z" data-id="SA" data-name="Saudi Arabia" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('SA')"/>
+                        <path d="M792.725460,418.132126L792.849435,415.700183L790.603695,413.185439L790.430704,410.323894L788.321552,407.957833L783.210341,408.342726L780.286967,410.080706L780.903976,404.377525L779.029875,404.242901L778.870642,402.471508L777.670019,401.559109L776.081706,402.242967L774.463008,403.522537L772.505062,403.654473L771.240517,406.828993L770.070422,407.360341L774.306785,413.948459L772.996233,418.424288L774.845969,420.697612L775.119430,423.612618L776.203674,426.201931L773.336627,431.737806L772.520111,434.434332L772.743410,437.740807L773.198606,436.094184L776.490465,440.386956L777.586175,441.458431L780.331254,442.182914L780.549536,443.614764L783.286876,442.136130L781.849912,440.687467L780.169872,440.362777L778.622119,438.761960L776.998404,433.777251L775.191666,433.689042L775.001332,431.653045L777.400284,425.026941L777.619569,421.898013L780.062092,421.881290L779.655340,424.117755L782.027634,424.064730L784.517597,425.368662L783.860744,421.933963L785.636668,419.559214L789.222771,419.012425L791.822520,419.423318L792.725460,418.132126Z" data-id="TH" data-name="Thailand" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('TH')"/>
+                        <path d="M695.811822,337.400167L695.992697,334.691304L692.284195,335.543298L690.084606,339.876041L687.768782,339.706876L687.049870,341.286430L689.085067,342.138164L689.684160,344.777812L688.125371,348.323054L688.972844,348.746781L690.980523,347.628542L691.914707,348.301657L692.809190,346.703602L696.381534,343.613834L698.420314,345.662495L698.161758,348.598999L699.259904,349.734781L703.185541,347.101503L705.095473,347.358975L707.955785,347.364479L707.539716,345.366240L707.636316,343.994218L705.951976,343.187493L705.040437,343.544612L704.337434,340.243347L699.093649,340.787743L695.666922,339.621507L692.659704,339.900384L692.922416,337.818659L695.941100,338.425117L696.956692,337.306300L695.811822,337.400167Z" data-id="TJ" data-name="Tajikistan" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('TJ')"/>
+                        <path d="M684.564637,345.420155L680.875484,343.909828L672.993969,337.997448L671.630674,334.233094L670.700073,333.564264L667.701311,333.734099L666.640142,332.977690L666.343605,330.007854L662.606582,328.020249L660.269976,330.204507L657.900548,331.490282L658.355887,333.357766L655.226844,333.408239L653.804213,333.588288L651.863036,330.677719L649.988362,329.629178L646.840113,330.408435L645.614695,331.649195L646.480657,334.047150L646.763721,331.333573L648.996275,330.381674L649.791148,332.510941L651.811726,334.725084L649.374650,335.897276L646.759565,334.998476L646.145853,338.070837L647.986989,338.282082L647.274814,340.747931L649.437855,341.957985L649.034543,345.661224L649.550651,348.135362L651.987728,347.460738L653.960436,345.457334L659.005001,345.228175L662.071698,347.006919L664.286623,347.388930L667.456370,350.463299L669.523815,350.586783L669.767179,353.474360L672.595672,354.766275L674.686909,354.312810L675.266223,352.766604L679.018582,351.205398L679.572241,348.438463L681.909851,347.764979L682.344409,346.520899L683.652811,347.455957L684.488245,347.564174L684.564637,345.420155Z" data-id="TM" data-name="Turkmenistan" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('TM')"/>
+                        <path d="M836.078592,394.479651L838.229738,387.785005L836.964476,386.872392L834.744679,389.187450L833.112508,392.170479L833.428394,394.407433L834.890009,396.940058L836.078592,394.479651Z" data-id="TW" data-name="Taiwan" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('TW')"/>
+                        <path d="M589.193592,289.726984L588.157935,289.544605L588.157919,289.544607L585.777041,289.812287L584.744107,293.045735L581.138082,292.829365L580.411145,291.788010L576.143394,291.831502L573.047888,290.757283L568.097630,290.505020L566.577682,291.719235L565.251938,291.893321L566.646764,295.752906L564.973030,297.483776L562.454545,301.064643L563.170017,302.974085L562.564618,302.727162L561.795543,303.826794L561.254066,305.518287L562.793936,306.652113L562.987280,307.763490L564.184606,306.876053L567.678695,307.350853L568.966315,308.360928L572.658191,306.358251L573.828286,306.358897L574.489725,305.744069L576.333298,305.330745L580.771317,307.900325L580.572097,309.296263L582.951701,312.701468L582.538785,314.008713L580.247182,314.374685L579.003419,317.014078L578.305289,317.444226L579.542889,318.171969L580.846275,317.536614L582.104228,318.214248L584.251790,315.281078L585.281141,313.070044L587.850936,312.572549L588.041843,314.075563L592.353020,315.088485L593.156206,316.002349L590.011111,318.079538L593.041834,319.231226L592.430272,321.067899L593.972578,321.858319L597.737549,319.602879L600.773719,318.923144L601.315339,317.516586L598.486416,317.753738L597.129570,316.798692L596.967471,314.317049L599.356391,312.816219L601.952843,312.603062L603.797993,311.290819L606.012344,310.965228L606.099915,309.147681L607.529569,307.997371L610.213449,307.694238L610.649870,306.310275L610.037018,304.001861L611.163399,301.786240L611.130864,300.533471L607.042555,299.136262L605.421851,299.182787L603.710135,297.155869L601.582065,297.843537L598.059598,296.313615L598.120080,295.452486L597.133440,293.541851L594.921955,293.327382L595.384890,291.041659L593.612549,288.488016L589.894302,288.698419L589.193592,289.726984Z" data-id="UA" data-name="Ukraine" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('UA')"/>
+                        <path d="M68.606556,405.491394L70.644234,404.241826L67.512306,405.562087L68.606556,405.491394Z" data-id="US" data-name="United States" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('US')"/>
+                        <path d="M695.222618,330.538240L691.564567,333.128933L690.351045,335.759658L688.557635,334.044867L685.030295,333.925329L684.466173,330.887990L683.114774,330.861861L683.321733,327.088836L680.001353,324.302327L671.992853,325.158934L669.344231,321.686252L662.257446,317.054120L655.117918,319.383893L655.226844,333.408239L658.355887,333.357766L657.900548,331.490282L660.269976,330.204507L662.606582,328.020249L666.343605,330.007854L666.640142,332.977690L667.701311,333.734099L670.700073,333.564264L671.630674,334.233094L672.993969,337.997448L680.875484,343.909828L684.564637,345.420155L684.488245,347.564174L686.033561,347.587345L688.125371,348.323054L689.684160,344.777812L689.085067,342.138164L687.049870,341.286430L687.768782,339.706876L690.084606,339.876041L692.284195,335.543298L695.992697,334.691304L695.811822,337.400167L696.956692,337.306300L699.066417,337.664023L702.617979,335.036952L699.330563,333.096935L697.355132,334.016891L695.308756,332.626589L697.636333,330.215143L696.812795,329.846483L695.222618,330.538240Z" data-id="UZ" data-name="Uzbekistan" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('UZ')"/>
+                        <path d="M783.367997,395.459524L784.988989,397.822693L786.234185,400.525947L789.648729,400.549168L790.723657,403.128488L788.155296,404.957850L791.478113,406.712217L797.629998,414.725585L798.328414,416.759179L797.824201,419.625820L798.467151,421.531040L798.125611,424.941193L793.463720,427.122960L794.681685,428.836157L791.770207,429.040952L789.369535,430.177741L791.427090,431.778546L790.647696,433.684032L791.654688,435.484393L795.112803,432.869365L797.375455,430.521954L802.864753,426.841950L803.239545,421.843348L801.968837,416.544973L800.283636,414.231633L797.766585,412.445847L793.051808,405.565681L793.661077,403.525278L795.972459,400.732677L799.675370,398.188908L796.883138,397.414332L795.562553,396.198818L796.001123,394.469391L793.465727,393.919607L792.128803,392.787830L789.764822,394.394527L784.856127,394.726450L783.367997,395.459524Z" data-id="VN" data-name="Vietnam" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('VN')"/>
+                        <path d="M585.034624,522.453080L584.100010,522.812707L582.758070,522.305324L581.629683,522.272685L577.705336,524.482852L575.215230,526.735659L573.457794,529.901546L571.948739,530.145826L569.406892,533.282710L567.149544,533.130498L564.655711,531.896991L563.302735,532.608493L559.923592,536.395668L557.936982,536.712573L557.573656,533.740046L555.929303,530.822873L555.180580,530.363903L555.177713,541.824236L552.702083,543.441325L548.223933,542.842922L546.661131,540.630888L545.332520,542.189128L547.323717,546.318359L550.537751,552.082640L550.610273,554.593968L549.715216,555.193133L551.100440,559.794718L552.294900,561.292141L555.667307,562.474520L557.380742,561.200914L562.609048,559.347496L565.437685,559.115093L568.443614,559.758935L573.273910,558.516581L576.172632,557.227319L583.359027,550.388522L585.705523,546.427138L589.315561,542.744493L590.360821,538.712440L591.053791,536.444293L588.950229,536.418295L588.385533,537.800154L586.762249,538.136880L585.081061,535.377200L586.901989,533.099650L588.301545,533.663598L588.064775,532.558794L588.558955,529.149027L587.837320,526.991883L586.508852,522.752464L585.034624,522.453080Z" data-id="ZA" data-name="South Africa" style="cursor:pointer;fill:#3b82f6;transition:fill 0.2s;" onmouseover="this.style.fill='#f59e0b'" onmouseout="this.style.fill='#3b82f6'" onclick="selectCountry('ZA')"/>
+                        <!-- Disabled countries (not supported by Google Trends) -->
+                        <path d="M266.000000,175.000000L274.000000,169.000000L286.000000,169.000000L290.000000,186.000000L285.000000,203.000000L276.000000,207.000000L266.000000,203.000000L261.000000,186.000000Z" data-id="CA" data-name="Canada (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M461.000000,145.000000L469.000000,147.000000L470.000000,157.000000L462.000000,165.000000L452.000000,162.000000L450.000000,152.000000Z" data-id="SE" data-name="Sweden (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M454.000000,158.000000L466.000000,155.000000L470.000000,162.000000L463.000000,171.000000L451.000000,168.000000Z" data-id="NO" data-name="Norway (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M463.000000,165.000000L473.000000,163.000000L476.000000,170.000000L468.000000,176.000000L462.000000,170.000000Z" data-id="DK" data-name="Denmark (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M540.000000,260.000000L556.000000,255.000000L560.000000,268.000000L544.000000,273.000000L536.000000,262.000000Z" data-id="TR" data-name="Turkey (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M763.000000,320.000000L772.000000,319.000000L774.000000,327.000000L765.000000,331.000000L760.000000,323.000000Z" data-id="SG" data-name="Singapore (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M735.000000,345.000000L747.000000,345.000000L746.000000,357.000000L734.000000,356.000000Z" data-id="ID" data-name="Indonesia (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M780.000000,400.000000L792.000000,398.000000L794.000000,410.000000L782.000000,413.000000L778.000000,403.000000Z" data-id="PH" data-name="Philippines (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M748.000000,340.000000L758.000000,338.000000L760.000000,350.000000L750.000000,352.000000L746.000000,342.000000Z" data-id="MY" data-name="Malaysia (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M907.000000,570.000000L918.000000,568.000000L920.000000,580.000000L909.000000,584.000000L904.000000,573.000000Z" data-id="NZ" data-name="New Zealand (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M502.000000,425.000000L516.000000,423.000000L517.000000,437.000000L503.000000,441.000000L500.000000,429.000000Z" data-id="EG" data-name="Egypt (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M320.000000,485.000000L335.000000,479.000000L340.000000,497.000000L325.000000,503.000000L315.000000,488.000000Z" data-id="AR" data-name="Argentina (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M302.000000,465.000000L312.000000,461.000000L316.000000,476.000000L306.000000,481.000000L300.000000,470.000000Z" data-id="CL" data-name="Chile (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M304.000000,445.000000L318.000000,442.000000L319.000000,457.000000L305.000000,460.000000L302.000000,448.000000Z" data-id="CO" data-name="Colombia (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M492.000000,268.000000L505.000000,265.000000L507.000000,278.000000L494.000000,280.000000Z" data-id="GR" data-name="Greece (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                        <path d="M485.000000,235.000000L497.000000,232.000000L499.000000,247.000000L487.000000,249.000000L483.000000,238.000000Z" data-id="HU" data-name="Hungary (Not Available)" style="cursor:not-allowed;fill:#4a5568;opacity:0.5;"/>
+                      </g>
+                    </svg>
+                  </div>
+                  <p class="text-sm text-muted mt-md">Click on a country to select it for trending searches</p>
+                  <form @submit.prevent="fetchTrendingNow" class="grid gap-md mt-lg">
+                    <div class="form-group">
+                      <label class="form-label">Country</label>
+                      <select v-model="trendingForm.geo" class="form-select">
+                        <option value="US">United States</option>
+                        <option value="GB">United Kingdom</option>
+                        <option value="CA">Canada</option>
+                        <option value="AU">Australia</option>
+                        <option value="DE">Germany</option>
+                        <option value="FR">France</option>
+                        <option value="BR">Brazil</option>
+                        <option value="IN">India</option>
+                        <option value="JP">Japan</option>
+                        <option value="MX">Mexico</option>
+                        <option value="ES">Spain</option>
+                        <option value="IT">Italy</option>
+                        <option value="NL">Netherlands</option>
+                        <option value="SE">Sweden</option>
+                        <option value="NO">Norway</option>
+                        <option value="DK">Denmark</option>
+                        <option value="FI">Finland</option>
+                        <option value="PL">Poland</option>
+                        <option value="RU">Russia</option>
+                        <option value="TR">Turkey</option>
+                        <option value="IL">Israel</option>
+                        <option value="SA">Saudi Arabia</option>
+                        <option value="AE">UAE</option>
+                        <option value="KR">South Korea</option>
+                        <option value="SG">Singapore</option>
+                        <option value="ID">Indonesia</option>
+                        <option value="TH">Thailand</option>
+                        <option value="VN">Vietnam</option>
+                        <option value="PH">Philippines</option>
+                        <option value="MY">Malaysia</option>
+                        <option value="NZ">New Zealand</option>
+                        <option value="ZA">South Africa</option>
+                        <option value="EG">Egypt</option>
+                        <option value="AR">Argentina</option>
+                        <option value="CL">Chile</option>
+                        <option value="CO">Colombia</option>
+                        <option value="GR">Greece</option>
+                        <option value="PT">Portugal</option>
+                        <option value="CZ">Czech Republic</option>
+                        <option value="HU">Hungary</option>
+                        <option value="RO">Romania</option>
+                        <option value="IE">Ireland</option>
+                        <option value="AT">Austria</option>
+                        <option value="CH">Switzerland</option>
+                        <option value="BE">Belgium</option>
+                      </select>
+                    </div>
+                    <div class="flex gap-md">
+                      <button type="submit" :disabled="trendingLoading" class="btn btn-primary">
+                        <span v-if="trendingLoading" class="spinner"></span>
+                        {{ trendingLoading ? 'Fetching...' : 'Get Trending' }}
+                      </button>
+                      <button type="button" @click="fetchTrendingRss" :disabled="trendingRssLoading" class="btn btn-secondary">
+                        <span v-if="trendingRssLoading" class="spinner"></span>
+                        Get RSS
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                <div v-if="trendingResult" class="glass-card">
+                  <h3 class="font-semibold mb-md">Trending Searches</h3>
+                  <div v-if="trendingResult.error" class="alert alert-error">{{ trendingResult.error }}</div>
+                  <div v-else>
+                    <div class="chart-container" style="height: 400px;">
+                      <canvas id="trendingChart"></canvas>
+                    </div>
+                    <div class="mt-lg">
+                      <div class="flex items-center justify-between mb-sm">
+                        <span class="text-sm text-muted">Copy results</span>
+                        <button @click="copyTrendingResults" class="btn btn-secondary btn-sm">Copy All</button>
+                      </div>
+                      <div class="flex flex-col gap-xs" style="max-height: 200px; overflow-y: auto;">
+                        <div v-for="(item, idx) in (Array.isArray(trendingResult) ? trendingResult : [])" :key="idx" class="flex items-center gap-sm p-xs" style="background: rgba(255,255,255,0.03); border-radius: 4px; font-size: 0.8rem;">
+                          <span class="text-muted" style="min-width: 24px;">{{ idx + 1 }}.</span>
+                          <span class="font-mono">{{ typeof item === 'string' ? item : (item.keyword || item.title || 'N/A') }}</span>
+                          <button @click="copyToClipboard(typeof item === 'string' ? item : (item.keyword || item.title || ''))" class="btn-icon" title="Copy">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div v-if="trendingRssResult" class="glass-card">
+                  <h3 class="font-semibold mb-lg flex items-center gap-sm">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M4 11a9 9 0 0 1 9 9"></path>
+                      <path d="M4 4a16 16 0 0 1 16 16"></path>
+                      <circle cx="5" cy="19" r="1" fill="currentColor"></circle>
+                    </svg>
+                    RSS Trending
+                  </h3>
+                  <div v-if="trendingRssResult.error" class="alert alert-error">{{ trendingRssResult.error }}</div>
+                  <div v-else-if="Array.isArray(trendingRssResult)" class="flex flex-col gap-lg">
+                    <div v-for="(item, idx) in trendingRssResult" :key="'rss-'+idx" class="rounded-lg overflow-hidden" style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);">
+                      <div class="flex">
+                        <div v-if="item.picture" class="w-32 h-32 flex-shrink-0" style="background: #1a1a2e;">
+                          <img :src="item.picture" class="w-full h-full object-cover" style="object-fit: cover;" @error="$event.target.style.display='none'" />
+                        </div>
+                        <div class="flex-1 p-4">
+                          <div class="flex items-start justify-between gap-md">
+                            <div>
+                              <div class="flex items-center gap-sm mb-1">
+                                <span class="badge badge-info">{{ item.volume || 'N/A' }}</span>
+                                <span v-if="item.picture_source" class="text-xs text-muted">via {{ item.picture_source }}</span>
+                              </div>
+                              <h4 class="font-bold text-lg mb-2">{{ item.keyword }}</h4>
+                              <div v-if="item.trend_keywords && item.trend_keywords.length" class="flex flex-wrap gap-xs mb-2">
+                                <span v-for="kw in item.trend_keywords.slice(0, 5)" :key="kw" class="px-2 py-0.5 rounded text-xs" style="background: rgba(99, 102, 241, 0.2); color: #a5b4fc;">
+                                  {{ kw }}
+                                </span>
+                              </div>
+                            </div>
+                            <a :href="item.link" target="_blank" class="p-2 rounded hover:bg-white hover:bg-opacity-10 transition flex-shrink-0">
+                              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                                <polyline points="15 3 21 3 21 9"></polyline>
+                                <line x1="10" y1="14" x2="21" y2="3"></line>
+                              </svg>
+                            </a>
+                          </div>
+                          <div v-if="item.started" class="text-xs text-muted">
+                            {{ new Date(item.started * 1000).toLocaleDateString() }}
+                          </div>
+                        </div>
+                      </div>
+                      <div v-if="item.news && item.news.length" class="border-t" style="border-color: rgba(255,255, 255, 0.05);">
+                        <div class="p-4">
+                          <h5 class="text-sm font-semibold text-secondary mb-md">Related News</h5>
+                          <div class="grid gap-md" :class="item.news.length > 1 ? 'md:grid-cols-2' : ''">
+                            <a v-for="news in item.news" :key="news.url" :href="news.url" target="_blank" class="flex gap-md p-3 rounded transition hover:bg-white hover:bg-opacity-5" style="background: rgba(0,0,0,0.2);">
+                              <div v-if="news.picture" class="w-16 h-16 flex-shrink-0 rounded overflow-hidden" style="background: #1a1a2e;">
+                                <img :src="news.picture" class="w-full h-full object-cover" @error="$event.target.style.display='none'" />
+                              </div>
+                              <div class="flex-1 min-w-0">
+                                <div class="font-medium text-sm line-clamp-2 mb-1">{{ news.title }}</div>
+                                <div class="flex items-center gap-sm">
+                                  <span class="badge badge-info">{{ news.source }}</span>
+                                </div>
+                              </div>
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <pre v-else class="text-sm font-mono mt-md" style="white-space: pre-wrap; max-height: 300px; overflow-y: auto; opacity: 0.7;">{{ JSON.stringify(trendingRssResult, null, 2) }}</pre>
+                </div>
+              </div>
+
+              <!-- Browse Tab -->
+              <div v-else-if="activeTab === 'browse'" class="grid gap-lg">
+                <div class="glass-card">
+                  <h2 class="font-bold mb-lg" style="font-size: 1.25rem;">🗺️ Browse Categories & Locations</h2>
+                  <div class="grid gap-md mb-lg">
+                    <div class="form-group">
+                      <label class="form-label">Search</label>
+                      <input v-model="browseSearch" type="text" class="form-input" placeholder="Search categories or locations..." />
+                    </div>
+                    <div class="flex gap-md">
+                      <button @click="fetchCategories" :disabled="browseLoading" class="btn btn-primary">
+                        <span v-if="browseLoading" class="spinner"></span>
+                        Load Categories
+                      </button>
+                      <button @click="fetchGeoLocations" :disabled="browseLoading" class="btn btn-secondary">
+                        <span v-if="browseLoading" class="spinner"></span>
+                        Load Locations
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div v-if="categories.length > 0" class="glass-card">
+                  <h3 class="font-semibold mb-lg">📂 Categories</h3>
+                  <div class="table-container">
+                    <table class="table">
+                      <thead>
+                        <tr>
+                          <th>ID</th>
+                          <th>Name</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="(cat, idx) in categories" :key="'cat-'+idx">
+                          <td class="font-mono">{{ cat.id || cat.category_id || idx }}</td>
+                          <td>{{ cat.name || cat.title || cat }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div v-if="geoLocations.length > 0" class="glass-card">
+                  <h3 class="font-semibold mb-lg">🌍 Geographic Locations</h3>
+                  <div class="table-container">
+                    <table class="table">
+                      <thead>
+                        <tr>
+                          <th>Code</th>
+                          <th>Name</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="(geo, idx) in geoLocations" :key="'geo-'+idx">
+                          <td class="font-mono">{{ geo.geoCode || geo.code || geo.id }}</td>
+                          <td>{{ geo.name || geo.geoName || geo.title }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <!-- History Tab -->
+              <div v-else-if="activeTab === 'history'" class="grid gap-lg">
+                <div class="glass-card">
+                  <h2 class="font-bold mb-lg" style="font-size: 1.25rem;">📜 Historical Data</h2>
+                  <form @submit.prevent="fetchHistory" class="grid gap-md">
+                    <div class="grid grid-3">
+                      <div class="form-group">
+                        <label class="form-label">Keyword</label>
+                        <input v-model="historyForm.keyword" type="text" class="form-input" placeholder="e.g. python" />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Geo</label>
+                        <input v-model="historyForm.geo" type="text" class="form-input" placeholder="e.g. US" />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Category</label>
+                        <input v-model="historyForm.cat" type="text" class="form-input" placeholder="e.g. 31" />
+                      </div>
+                    </div>
+                    <div class="grid grid-2">
+                      <div class="form-group">
+                        <label class="form-label">Days to look back</label>
+                        <input v-model.number="historyForm.days" type="number" class="form-input" min="1" max="365" />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Limit</label>
+                        <input v-model.number="historyForm.limit" type="number" class="form-input" min="1" max="1000" />
+                      </div>
+                    </div>
+                    <button type="submit" :disabled="historyLoading" class="btn btn-primary">
+                      <span v-if="historyLoading" class="spinner"></span>
+                      {{ historyLoading ? 'Fetching...' : 'Fetch History' }}
+                    </button>
+                  </form>
+                </div>
+
+                <div v-if="historyResult" class="glass-card">
+                  <h3 class="font-semibold mb-md">Results</h3>
+                  <div v-if="historyResult.error" class="alert alert-error">{{ historyResult.error }}</div>
+                  <div v-else-if="historyResult.results && historyResult.results.length > 0">
+                    <div class="text-sm text-secondary mb-md">
+                      Showing {{ historyResult.results.length }} of {{ historyResult.total }} records
+                    </div>
+                    <div class="table-container">
+                      <table class="table">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Keyword</th>
+                            <th>Geo</th>
+                            <th style="text-align: right;">Value</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr v-for="(item, idx) in historyResult.results" :key="idx">
+                            <td class="font-mono">{{ item.date || item.timestamp }}</td>
+                            <td>{{ item.keyword }}</td>
+                            <td class="font-mono">{{ item.geo || '-' }}</td>
+                            <td style="text-align: right;">{{ item.value }}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <div v-else-if="Array.isArray(historyResult) && historyResult.length > 0" class="table-container">
+                    <table class="table">
+                      <thead>
+                        <tr>
+                          <th>Keyword</th>
+                          <th>Geo</th>
+                          <th>Value</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="(item, idx) in historyResult" :key="idx">
+                          <td>{{ item.keyword }}</td>
+                          <td class="font-mono">{{ item.geo || '-' }}</td>
+                          <td>{{ item.value }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div v-else class="empty-state">
+                    <div class="empty-state-icon">📜</div>
+                    <p>No historical data found.</p>
+                  </div>
+                </div>
+              </div>
             </div>
           </main>
 
@@ -1726,6 +2653,16 @@
         </div>
       `
     }).mount('#app');
+
+    window.selectCountry = function(countryCode) {
+      const app = document.getElementById('app');
+      if (app && app.__vue_app__) {
+        const vm = app.__vue_app__.config.globalProperties;
+        if (vm && vm.$root) {
+          vm.$root.trendingForm.geo = countryCode;
+        }
+      }
+    };
   </script>
 </body>
 

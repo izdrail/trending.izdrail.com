@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from typing import List, Optional, Dict, Any, Union
 from trendspy import Trends, BatchPeriod
 from sqlalchemy import Column, Integer, String, DateTime, JSON, create_engine, Float, ForeignKey, Text, text
-from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import declarative_base
 from sqlalchemy.orm import sessionmaker, Session, relationship
 from sqlalchemy.sql import func
 from datetime import datetime, timedelta
@@ -381,7 +381,7 @@ def health_check():
     try:
         # Check database connection
         db = SessionLocal()
-        db.execute("SELECT 1").fetchone()
+        db.execute(text("SELECT 1")).fetchone()
         db.close()
         
         # Check TrendsPy client
@@ -569,7 +569,13 @@ async def analyze_trends_v1(
         # Fetch related queries
         related = tr.related_queries(keyword)
         if not related or keyword not in related:
-            raise HTTPException(status_code=404, detail="No related queries found")
+            return {
+                "sentiment": {"polarity": 0.0, "subjectivity": 0.0},
+                "common_words": [],
+                "top_queries_analysis": [],
+                "rising_queries_analysis": [],
+                "message": "No related queries data available for this keyword"
+            }
             
         data = related[keyword]
         top_df = data.get('top')
