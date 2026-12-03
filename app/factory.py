@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routers import admin, comparisons, exports, meta, providers, system, trending, trends, v2
+from app.api.routers import admin, comparisons, exports, meta, providers, social, system, trending, trends, v2
 from app.core.config import settings
 from app.core.logging import logger
 from app.core.middleware import register_middleware
@@ -42,7 +42,7 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
     def healthz():
         return {"ok": True}
 
-    for r in (system, trends, trending, meta, exports, comparisons, admin, providers, v2):
+    for r in (system, trends, trending, meta, exports, comparisons, admin, providers, v2, social):
         app.include_router(r.router)
     from app.api.routers import ai as ai_router  # lane E
     app.include_router(ai_router.router)
