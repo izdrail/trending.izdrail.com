@@ -79,6 +79,7 @@ export interface KeywordDetail {
   rising_queries: { query: string; growth_pct: number | null }[];
   geo_breakdown: { geo: string; value: number }[];
   providers: string[];
+  news?: Article[];
 }
 
 export interface CompareSeries {

@@ -30,7 +30,8 @@ export const useKeywordStore = defineStore('keyword', {
         ]);
         this.detail = detail;
         this.history = history;
-        this.news = news;
+        // /news needs the whole keyword inside a headline; the keyword endpoint also matches on its distinctive words
+        this.news = !news.data?.length && detail.data.news?.length ? { ...news, data: detail.data.news } : news;
         this.questions = questions;
         const related = (detail.data.related ?? []).slice(0, 2).map((r) => r.topic);
         this.compare = await data.compare([kw, ...related], f.params).catch(() => null);

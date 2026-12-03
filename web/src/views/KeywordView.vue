@@ -27,6 +27,9 @@ const anomalies = computed(() => {
     .map((q) => ({ ts: new Date().toISOString(), label: q.query }));
 });
 
+const MIN_POINTS = 2;
+const historyPoints = computed(() => Math.max(0, ...(kw.history?.data.series ?? []).map((x) => x.points.length)));
+const comparable = computed(() => (kw.compare?.data.series ?? []).some((x) => x.points.length >= MIN_POINTS));
 const stats = computed(() => kw.detail?.data.summary_stats ?? {});
 </script>
 
@@ -72,12 +75,18 @@ const stats = computed(() => kw.detail?.data.summary_stats ?? {});
       </div>
 
       <SectionCard title="Interest over time" subtitle="Per-provider history" :sources="kw.history?.meta.sources">
+        <p v-if="historyPoints === 1" class="text-xs text-white/50 mb-2" role="status">
+          Only one data point has been collected so far. A trend line needs at least two, so it will fill in as collection continues.
+        </p>
         <GrowthChart :series="kw.history?.data.series ?? []" :anomalies="anomalies" />
       </SectionCard>
 
       <div class="grid gap-5 lg:grid-cols-2">
         <SectionCard title="Compare" subtitle="Normalised 0-100 against related topics" :sources="kw.compare?.meta.sources" collapsible>
-          <CompareChart :series="kw.compare?.data.series ?? []" />
+          <div v-if="!comparable" class="text-sm text-white/40 text-center py-10" role="status">
+            Not enough history yet to compare: each topic needs at least two data points.
+          </div>
+          <CompareChart v-else :series="kw.compare?.data.series ?? []" />
         </SectionCard>
 
         <SectionCard title="Geographic interest" subtitle="Where this topic is searched" :sources="kw.detail?.meta.sources" collapsible>
