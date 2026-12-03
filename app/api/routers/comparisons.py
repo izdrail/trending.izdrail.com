@@ -1,6 +1,8 @@
 from app.api.common import *  # noqa: F401,F403
 from app.api.common import static_dir
 
+from app.core.runtime import upstream_error
+
 router = APIRouter()
 
 
@@ -63,7 +65,7 @@ async def create_comparison_v1(
         
     except Exception as e:
         logger.exception("create_comparison_v1 failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise upstream_error(e)
 
 @router.get("/api/v1/comparisons")
 @version(1)

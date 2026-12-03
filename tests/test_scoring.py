@@ -20,7 +20,7 @@ def test_zscore_and_anomaly():
     z = s.zscore([10, 11, 9, 10, 10, 11, 40])
     assert z > 5 and s.is_anomaly(z)
     assert s.zscore([1, 2, 3]) is None
-    assert s.zscore([5, 5, 5, 5, 5, 6]) == math.inf
+    assert s.zscore([5, 5, 5, 5, 5, 6]) is None  # flat baseline: no inf (JSON-unsafe, QA #26)
     assert not s.is_anomaly(None)
 
 

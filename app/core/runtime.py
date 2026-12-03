@@ -48,3 +48,16 @@ def cache_key(func_name, *args, **kwargs):
     """Generate a cache key for the function with given args and kwargs"""
     key = f"{func_name}:{str(args)}:{str(sorted(kwargs.items()))}"
     return key
+
+
+def upstream_error(e: Exception) -> HTTPException:
+    """Map an upstream (Google) failure to a short client-safe error. Never leaks the upstream URL or payload."""
+    if isinstance(e, HTTPException):
+        return e
+    msg = f"{type(e).__name__} {e}".lower()
+    if "429" in msg or "too many requests" in msg or "quota" in msg or "rate limit" in msg:
+        return HTTPException(status_code=503, detail="Google Trends is rate limiting this server. Retry later.",
+                             headers={"Retry-After": "900"})
+    if isinstance(e, (ValueError, TypeError, KeyError)):
+        return HTTPException(status_code=502, detail="Unexpected response from the upstream provider.")
+    return HTTPException(status_code=502, detail="Upstream provider request failed.")

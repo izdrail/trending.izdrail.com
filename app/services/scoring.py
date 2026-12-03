@@ -52,7 +52,7 @@ def zscore(series: Sequence[float], min_baseline: int = 5) -> Optional[float]:
     m = mean(base)
     sd = math.sqrt(mean([(x - m) ** 2 for x in base]))
     if sd == 0:
-        return None if last == m else (math.inf if last > m else -math.inf)
+        return None  # flat baseline: no meaningful z-score (never inf, it is not JSON safe)
     return round((last - m) / sd, 3)
 
 

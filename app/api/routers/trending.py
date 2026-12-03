@@ -1,6 +1,8 @@
 from app.api.common import *  # noqa: F401,F403
 from app.api.common import static_dir
 
+from app.core.runtime import upstream_error
+
 router = APIRouter()
 
 
@@ -72,7 +74,7 @@ async def trending_now_by_rss_v1(
         return result
     except Exception as e:
         logger.exception("trending_now_by_rss_v1 failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise upstream_error(e)
 
 @router.get("/api/v1/trending_now_news_by_ids")
 @version(1)
@@ -91,7 +93,7 @@ async def trending_now_news_by_ids_v1(
         return [vars(article) if hasattr(article, '__dict__') else str(article) for article in data]
     except Exception as e:
         logger.exception("trending_now_news_by_ids_v1 failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise upstream_error(e)
 
 @router.get("/api/v1/trending_now_showcase_timeline")
 @version(1)
@@ -110,7 +112,7 @@ async def trending_now_showcase_timeline_v1(
         return df.to_dict()
     except Exception as e:
         logger.exception("trending_now_showcase_timeline_v1 failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise upstream_error(e)
 
 @router.get("/ui")
 @version(1)

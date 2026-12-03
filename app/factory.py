@@ -38,6 +38,14 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
     Path("static").mkdir(exist_ok=True)
     app.mount("/static", StaticFiles(directory="static"), name="static")
     register_middleware(app)
+
+    from fastapi.exceptions import RequestValidationError
+    from fastapi.responses import JSONResponse
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation(request, exc):  # pydantic 2.x puts non-serialisable objects in errors (QA #29)
+        errs = [{"loc": list(e.get("loc", [])), "msg": str(e.get("msg", "")), "type": str(e.get("type", ""))} for e in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": errs})
     @app.get("/healthz", include_in_schema=False)
     def healthz():
         return {"ok": True}

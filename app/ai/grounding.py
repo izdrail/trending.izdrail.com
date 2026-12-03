@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Set, Tuple
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.ai.config import ai_settings
@@ -120,7 +121,8 @@ def find_topic(db: Session, keyword: str) -> Optional[Topic]:
     t = db.query(Topic).filter(Topic.slug == slug).first()
     if t:
         return t
-    return db.query(Topic).filter(Topic.name.ilike(f"%{keyword.strip()}%")).order_by(Topic.last_seen_at.desc()).first()
+    # exact name only: a substring match mapped "python" to an unrelated question title (QA #30)
+    return db.query(Topic).filter(func.lower(Topic.name) == keyword.strip().lower()).order_by(Topic.last_seen_at.desc()).first()
 
 
 def topics_mentioned(db: Session, text: str, limit: int = 2) -> List[Topic]:

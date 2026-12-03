@@ -1,6 +1,8 @@
 from app.api.common import *  # noqa: F401,F403
 from app.api.common import static_dir
 
+from app.core.runtime import upstream_error
+
 router = APIRouter()
 
 
@@ -28,7 +30,7 @@ async def categories_v1(
         return result
     except Exception as e:
         logger.exception("categories_v1 failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise upstream_error(e)
 
 @router.get("/api/v1/geo")
 @version(1)
@@ -49,12 +51,16 @@ async def geo_v1(
         return request_cache[cache_key_str]
     
     try:
-        result = tr.geo(find=find)
+        if find:
+            result = tr.geo(find=find)
+        else:  # trendspy 0.1.6 .geo() without find reads a removed attribute; use the index directly
+            tr.geo(find="United")  # populates the language cache
+            result = list(tr._geo_cache[tr.language].name_to_item.values())
         request_cache[cache_key_str] = result
         return result
     except Exception as e:
         logger.exception("geo_v1 failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise upstream_error(e)
 
 @router.get("/api/v1/history")
 @version(1)

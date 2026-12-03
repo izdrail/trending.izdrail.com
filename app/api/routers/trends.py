@@ -1,6 +1,8 @@
 from app.api.common import *  # noqa: F401,F403
 from app.api.common import static_dir
 
+from app.core.runtime import upstream_error
+
 router = APIRouter()
 
 
@@ -66,7 +68,7 @@ async def interest_over_time_v1(
         
     except Exception as e:
         logger.exception("interest_over_time_v1 failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise upstream_error(e)
 
 @router.get("/api/v1/interest_by_region")
 @version(1)
@@ -95,7 +97,7 @@ async def interest_by_region_v1(
         return result
     except Exception as e:
         logger.exception("interest_by_region_v1 failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise upstream_error(e)
 
 @router.get("/api/v1/related_queries")
 @version(1)
@@ -121,7 +123,7 @@ async def related_queries_v1(
         return result
     except Exception as e:
         logger.exception("related_queries_v1 failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise upstream_error(e)
 
 @router.get("/api/v1/related_topics")
 @version(1)
@@ -147,7 +149,7 @@ async def related_topics_v1(
         return result
     except Exception as e:
         logger.exception("related_topics_v1 failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise upstream_error(e)
 
 @router.get("/api/v1/analyze_trends")
 @version(1)
@@ -238,5 +240,5 @@ async def analyze_trends_v1(
         
     except Exception as e:
         logger.exception("analyze_trends_v1 failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise upstream_error(e)
 
