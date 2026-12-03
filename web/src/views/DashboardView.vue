@@ -80,8 +80,8 @@ function ago(isoDate: string | null): string {
             <span class="badge bg-white/10 text-white/60 border border-white/10 shrink-0 mt-0.5">{{ s.platform }}</span>
             <div class="min-w-0">
               <a v-if="s.url" :href="s.url" target="_blank" rel="noopener"
-                class="text-sm font-bold hover:text-payflo-pink transition-colors leading-snug block truncate">{{ s.title }}</a>
-              <span v-else class="text-sm font-bold block truncate">{{ s.title }}</span>
+                class="text-sm font-bold hover:text-payflo-pink transition-colors leading-snug block line-clamp-2 break-words">{{ s.title }}</a>
+              <span v-else class="text-sm font-bold block line-clamp-2 break-words">{{ s.title }}</span>
               <span v-if="(s.value ?? s.score) != null" class="text-xs text-white/40">{{ s.metric ?? 'score' }} {{ s.value ?? s.score }}</span>
             </div>
           </li>

@@ -75,7 +75,7 @@ async def chat_endpoint(body: ChatIn, db: Session = Depends(get_db)):
 @router.get("/discovery")
 def discovery_endpoint(range: str = Query("7d", pattern=RANGES), category: Optional[str] = None,
                        geo: Optional[str] = None, limit: int = Query(10, ge=1, le=50), db: Session = Depends(get_db)):
-    subject = f"{range}:{category or ''}:{geo or ''}:{limit}"
+    subject = f"v2:{range}:{category or ''}:{geo or ''}:{limit}"
     data = cache_get(db, "discovery", subject)
     if data is None:
         data = discovery.discover(db, range, category, geo, limit)

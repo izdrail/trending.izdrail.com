@@ -20,7 +20,7 @@ function pct(v: number | null | undefined): string {
           class="flex items-center gap-3 py-2.5 group">
           <span class="w-7 text-center text-sm font-black text-white/30">{{ item.rank }}</span>
           <div class="min-w-0 flex-1">
-            <div class="text-sm font-bold truncate group-hover:text-payflo-pink transition-colors">{{ item.topic }}</div>
+            <div class="text-sm font-bold line-clamp-2 break-words group-hover:text-payflo-pink transition-colors">{{ item.topic }}</div>
             <div class="text-xs text-white/40 truncate">
               {{ item.category ?? 'uncategorised' }} · {{ item.providers.join(', ') }}
             </div>
