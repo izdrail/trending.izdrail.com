@@ -89,7 +89,9 @@ class Scheduler:
             db.commit()
             t0 = time.monotonic()
             try:
-                result = await p.collect(CollectContext(http=http, geos=self._geos, env=self._env))
+                from app.services.tracking import tracked_keywords
+                kws = tracked_keywords(db, self._env)
+                result = await p.collect(CollectContext(http=http, geos=self._geos, keywords=kws, env=self._env))
                 counts = save_result(db, result)
                 run.status, run.items = "ok", sum(counts.values())
                 logger.info("provider %s ok: %s", name, counts)

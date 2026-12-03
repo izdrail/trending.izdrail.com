@@ -7,7 +7,12 @@ from sqlalchemy.orm import Session
 
 from app.core.categories import CATEGORIES
 from app.db.session import get_db
+from app.services import news as news_svc
 from app.services import trends_query as tq
+from app.db.models import QuestionRow, SignalRow
+from sqlalchemy import func
+
+SOCIAL = ("hackernews", "stackexchange", "lobsters", "producthunt", "mastodon", "bluesky", "reddit", "youtube")
 
 router = APIRouter(prefix="/api/v2", tags=["v2"])
 
@@ -72,15 +77,29 @@ def keyword_history(kw: str, range: str = Query("30d", pattern="^(24h|7d|30d|90d
     return envelope(db, h, range=range, geo=geo or "WW", known=True)
 
 
+def _related(db: Session, kw: str) -> dict:
+    """Stored-only context for a keyword: news, questions and social mentions. Empty lists mean nothing collected."""
+    news = news_svc.list_news(db, q=kw, sort="latest", limit=5)
+    qs = db.query(QuestionRow).filter(func.lower(QuestionRow.keyword).contains(kw.lower().strip())) \
+        .order_by(QuestionRow.captured_at.desc()).limit(10).all()
+    soc = db.query(SignalRow).filter(func.lower(SignalRow.keyword).contains(kw.lower().strip()),
+                                     SignalRow.provider.in_(SOCIAL)).order_by(SignalRow.captured_at.desc()).limit(10).all()
+    return {"news": news,
+            "questions": [{"text": r.text, "url": r.source_url} for r in qs],
+            "social": [{"platform": r.provider, "title": r.keyword, "url": r.source_url, "metric": r.metric_name,
+                        "metric_type": r.metric_type, "value": r.value} for r in soc]}
+
+
 @router.get("/keyword/{kw}")
 def keyword(kw: str, range: str = Query("30d", pattern="^(24h|7d|30d|90d|12m)$"),
             geo: Optional[str] = GEO_Q, db: Session = Depends(get_db)):
     """Aggregates what lane A knows (history, rank, growth). Lanes B/C/E add news, questions, social, AI via their own endpoints."""
     h = tq.keyword_history(db, kw, range, geo)
+    related = _related(db, kw)
     if h is None:
-        return envelope(db, {"topic": kw, "known": False}, range=range, geo=geo or "WW")
+        return envelope(db, {"topic": kw, "known": False, **related}, range=range, geo=geo or "WW")
     ranked = [i for i in tq.ranked_topics(db, range, geo, None, "trending", 100) if i["slug"] == h["slug"]]
-    return envelope(db, {**h, "known": True, "summary": ranked[0] if ranked else None}, range=range, geo=geo or "WW")
+    return envelope(db, {**h, "known": True, "summary": ranked[0] if ranked else None, **related}, range=range, geo=geo or "WW")
 
 
 @router.get("/compare")
