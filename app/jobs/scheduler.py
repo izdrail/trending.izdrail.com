@@ -118,7 +118,20 @@ class Scheduler:
         finally:
             db.close()
         await asyncio.gather(*(self.run_provider(n) for n in due))
+        if due:
+            self.maintenance(now)
         return due
+
+    def maintenance(self, now: Optional[datetime] = None) -> None:
+        """Roll signals into hour/day snapshots after new data arrived (idempotent)."""
+        from app.services.rollup import rollup_recent
+        db = self._session_factory()
+        try:
+            rollup_recent(db, now)
+        except Exception:
+            logger.exception("rollup failed")
+        finally:
+            db.close()
 
     # ---- loop ----------------------------------------------------------
     async def _loop(self, tick_seconds: int) -> None:

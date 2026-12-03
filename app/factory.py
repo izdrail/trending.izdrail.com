@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routers import admin, comparisons, exports, meta, providers, system, trending, trends
+from app.api.routers import admin, comparisons, exports, meta, providers, system, trending, trends, v2
 from app.core.config import settings
 from app.core.logging import logger
 from app.core.middleware import register_middleware
@@ -38,6 +38,6 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
     Path("static").mkdir(exist_ok=True)
     app.mount("/static", StaticFiles(directory="static"), name="static")
     register_middleware(app)
-    for r in (system, trends, trending, meta, exports, comparisons, admin, providers):
+    for r in (system, trends, trending, meta, exports, comparisons, admin, providers, v2):
         app.include_router(r.router)
     return app

@@ -94,3 +94,12 @@ Register a new router in `app/factory.py` (one-line change; lane A merges, or th
 ## 6. Process rules (from Stefan)
 Work on main, logical commits, `Fixes #N`, tests green before push, no branches/PR stacks, no tags, no paid APIs, no invented data in UI (empty states instead), real screenshots for UI work, deploy to Coolify only when green and verified.
 Decisions: Reddit = link + title + score via RSS only. YouTube via free API key in Coolify env. Vue 3 frontend, old UI at `/legacy`. AI = Ollama at ai.izdrail.com only.
+
+## 7. Implemented by lane A (T23), live now
+`GET /api/v2/{categories,geos,trending,rising,declining,compare}`, `GET /api/v2/keyword/{kw}`, `GET /api/v2/keyword/{kw}/history`.
+- Reads hour (range 24h) or day (7d..12m) snapshots, written by `app/services/rollup.py` after every collection run (idempotent, covers backfilled history because it follows `fetched_at`).
+- Per topic series = mean over (provider, metric, geo) series each scaled to its own peak in the window, so providers are comparable. `score` 0-100, `growth_pct`, `momentum`, `zscore`, `anomaly` are all `metric_type: derived`. `growth_pct` is null (not infinite) when the baseline is zero or data is too short.
+- `geo` omitted or `WW` = all geos combined; `XX` = only rows stored with that geo. Providers should store `geo=None` for worldwide-only sources.
+- `keyword/{kw}` accepts the display name or slug (normalised). Unknown keyword returns 200 with `meta.known=false` and empty data (UI empty state), not 404.
+- `meta.sources[]` lists only AVAILABLE providers with `last_ok_at` and `freshness`.
+- Interest-history providers (e.g. Wikipedia, Google interest_over_time) should emit one Signal per day with `captured_at` at that day (backfill is fine; dedupe makes re-runs safe).
