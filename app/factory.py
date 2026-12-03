@@ -38,6 +38,8 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
     Path("static").mkdir(exist_ok=True)
     app.mount("/static", StaticFiles(directory="static"), name="static")
     register_middleware(app)
+    from app.core import auth
+    auth.register(app)  # outermost gate: session required for every data route
 
     from fastapi.exceptions import RequestValidationError
     from fastapi.responses import JSONResponse

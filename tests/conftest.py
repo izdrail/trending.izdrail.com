@@ -6,6 +6,8 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
 os.environ["SCHEDULER_ENABLED"] = "false"
 os.environ["DATA_DIR"] = _tmp
 os.environ.pop("ADMIN_API_KEY", None)
+for _k in ("AUTH_USERNAME", "AUTH_PASSWORD", "AUTH_SECRET", "AUTH_SESSION_HOURS"):
+    os.environ.pop(_k, None)
 
 import pytest  # noqa: E402
 

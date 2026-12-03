@@ -1,0 +1,85 @@
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core import auth
+from app.factory import create_app
+
+
+@pytest.fixture()
+def secured(monkeypatch):
+    monkeypatch.setenv("AUTH_USERNAME", "stefan")
+    monkeypatch.setenv("AUTH_PASSWORD", "correct horse")
+    auth._fails.clear()
+    return TestClient(create_app())
+
+
+def test_auth_disabled_without_env_keeps_app_open():
+    c = TestClient(create_app())
+    assert c.get("/api/auth/me").json() == {"auth_required": False, "authenticated": True, "username": None}
+    assert c.get("/api/v2/trending").status_code == 200
+
+
+def test_everything_but_shell_requires_login(secured):
+    c = secured
+    assert c.get("/healthz").status_code == 200
+    assert c.get("/api/auth/me").json()["authenticated"] is False
+    for path in ("/api/v2/trending", "/api/v2/news", "/openapi.json", "/api/v1/trends"):
+        assert c.get(path).status_code == 401, path
+    assert c.post("/api/v2/ai/ask", json={"message": "x"}).status_code == 401
+    assert c.get("/docs", follow_redirects=False).status_code in (302, 307)
+    assert c.get("/some/spa/route").status_code != 401  # SPA shell has no data
+
+
+def test_login_logout_flow(secured):
+    c = secured
+    assert c.post("/api/auth/login", json={"username": "stefan", "password": "nope"}).status_code == 401
+    assert c.post("/api/auth/login", json={"username": "x", "password": "correct horse"}).status_code == 401
+    r = c.post("/api/auth/login", json={"username": "stefan", "password": "correct horse"})
+    assert r.status_code == 200 and r.json()["authenticated"] is True
+    sc = r.headers["set-cookie"].lower()
+    assert "httponly" in sc and "samesite=lax" in sc and "max-age=" in sc
+    assert c.get("/api/v2/trending").status_code == 200
+    assert c.get("/api/auth/me").json()["username"] == "stefan"
+    c.post("/api/auth/logout")
+    assert c.get("/api/v2/trending").status_code == 401
+
+
+def test_cookie_secure_flag_behind_https_proxy(secured):
+    r = secured.post("/api/auth/login", json={"username": "stefan", "password": "correct horse"},
+                     headers={"x-forwarded-proto": "https"})
+    assert "secure" in r.headers["set-cookie"].lower()
+
+
+def test_token_tamper_expiry_and_password_change(secured, monkeypatch):
+    t = auth.make_token("stefan")
+    assert auth.valid_token(t)
+    assert not auth.valid_token(t[:-2] + "xx")
+    assert not auth.valid_token("garbage")
+    assert not auth.valid_token(t, now=time.time() + auth.session_seconds() + 5)
+    monkeypatch.setenv("AUTH_PASSWORD", "changed")
+    assert not auth.valid_token(t)  # a new password signs everyone out
+
+
+def test_failed_logins_are_rate_limited(secured):
+    for _ in range(auth.MAX_FAILS):
+        assert secured.post("/api/auth/login", json={"username": "stefan", "password": "bad"}).status_code == 401
+    r = secured.post("/api/auth/login", json={"username": "stefan", "password": "correct horse"})
+    assert r.status_code == 429
+
+
+def test_half_configured_locks_instead_of_opening(monkeypatch):
+    monkeypatch.setenv("AUTH_USERNAME", "stefan")
+    monkeypatch.delenv("AUTH_PASSWORD", raising=False)
+    auth._fails.clear()
+    c = TestClient(create_app())
+    assert c.get("/api/v2/trending").status_code == 401
+    assert c.post("/api/auth/login", json={"username": "stefan", "password": ""}).status_code == 401
+
+
+def test_spoofed_forwarded_for_cannot_dodge_the_limit(secured):
+    for i in range(auth.GLOBAL_MAX_FAILS):
+        secured.post("/api/auth/login", json={"username": "stefan", "password": "bad"}, headers={"x-forwarded-for": f"10.0.0.{i}"})
+    r = secured.post("/api/auth/login", json={"username": "stefan", "password": "correct horse"}, headers={"x-forwarded-for": "9.9.9.9"})
+    assert r.status_code == 429

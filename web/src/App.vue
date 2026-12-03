@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
+import { useAuthStore } from './stores/auth';
 import FilterBar from './components/FilterBar.vue';
 import { DATA_MODE } from './api';
 
 const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
+async function signOut() { await auth.logout(); await router.push({ name: 'login' }); }
 
 const NAV = [
   { name: 'dashboard', label: 'Dashboard', icon: 'M3 12l9-9 9 9M5 10v10h14V10' },
@@ -13,7 +17,8 @@ const NAV = [
 </script>
 
 <template>
-  <div class="flex min-h-screen">
+  <router-view v-if="route.name === 'login'" />
+  <div v-else class="flex min-h-screen">
     <aside class="w-64 shrink-0 border-r border-white/10 bg-payflo-darker/60 backdrop-blur-xl p-4 hidden lg:flex lg:flex-col" aria-label="Main navigation">
       <div class="px-2 py-4">
         <div class="text-xl font-black"><span class="gradient-text">Trending</span></div>
@@ -29,6 +34,12 @@ const NAV = [
         </router-link>
       </nav>
       <div class="border-t border-white/10 pt-3 px-2 space-y-1">
+        <button v-if="auth.required && auth.authenticated" class="nav-link w-full text-left" @click="signOut">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12H3m0 0l4-4m-4 4l4 4M10 5V4a1 1 0 011-1h8a1 1 0 011 1v16a1 1 0 01-1 1h-8a1 1 0 01-1-1v-1" />
+          </svg>
+          Sign out
+        </button>
         <a href="/docs" class="nav-link">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-6m4 6V7m4 10v-3M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z" />

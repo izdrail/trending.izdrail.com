@@ -25,6 +25,7 @@ docker build -t izdrail/trending.izdrail.com . && docker run -p 1099:1099 -v tre
 | `ADMIN_API_KEY` | unset | Required for `DELETE /api/v1/cache` and `POST /api/v1/providers/{name}/run`; endpoints refuse when unset |
 | `PROVIDER_<NAME>_ENABLED` / `PROVIDERS_DISABLED` | enabled | Turn providers off |
 | `HTTP_USER_AGENT` | identifies trending.izdrail.com | User-Agent sent to data sources |
+| `AUTH_USERNAME` / `AUTH_PASSWORD` | unset (login off, warning logged) | Login screen + session cookie for the whole app. Set both in the Coolify env, never in the repo. Only one set = app locked. Optional `AUTH_SECRET` (cookie signing key), `AUTH_SESSION_HOURS` (default 168). Changing the password signs everyone out. `/healthz` stays open. |
 | provider keys | unset | e.g. `YOUTUBE_API_KEY`; a provider without its key shows as `unavailable` |
 | `TRENDING_SCRAPE_PROXY`, `REDDIT_PROXY`, `GOOGLE_TRENDS_INTEREST_PROXY` | unset | optional egress proxy (`http://user:pass@host:port`) used only by the reddit and google_trends_interest providers; unset means direct |
 | `TRACKED_KEYWORDS` | unset | comma separated seeds for keyword providers |
