@@ -97,3 +97,52 @@ def test_news_endpoints(db):
         assert c.get("/api/v2/news/volume?q=zzz").json()["data"]["series"] == []
         cats = c.get("/api/v2/news/topics/categories").json()["data"]
         assert {x["slug"]: x["articles"] for x in cats}["business"] == 1
+
+
+GN_EDGE = """<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+<item><title>Rates held &amp; markets calm - The Guardian</title><link>https://news.google.com/rss/articles/CBMi1?oc=5</link>
+<pubDate>Thu, 03 Dec 2026 09:30:00 GMT</pubDate><source url="https://www.theguardian.com">The Guardian</source>
+<description>&lt;ol&gt;&lt;li&gt;&lt;a href="https://news.google.com/rss/articles/CBMi2"&gt;Rates held &amp;amp; markets calm&lt;/a&gt;&amp;nbsp;&amp;nbsp;&lt;font color="#6f6f6f"&gt;Reuters&lt;/font&gt;&lt;/li&gt;&lt;/ol&gt;</description></item>
+<item><title></title><link>https://x/empty-title</link></item>
+<item><title>No link item - Someone</title></item>
+<item><title>Headline with no publisher suffix</title><link>https://news.google.com/rss/articles/CBMi3</link><pubDate>garbage date</pubDate></item>
+</channel></rss>"""
+
+
+def test_google_news_rss_edge_cases():
+    from app.services.news_utils import parse_news_rss
+    items = parse_news_rss(GN_EDGE)
+    assert [i["title"] for i in items] == ["Rates held & markets calm", "Headline with no publisher suffix"]
+    assert items[0]["source"] == "The Guardian" and items[0]["related"][0]["source"] == "Reuters"
+    assert items[0]["related"][0]["title"] == "Rates held & markets calm"
+    assert items[1]["source"] is None and items[1]["published_at"] is None
+
+
+def test_google_news_rss_rejects_malformed_xml_and_respects_max_items():
+    import pytest
+    from xml.etree.ElementTree import ParseError
+    from app.services.news_utils import parse_news_rss
+    with pytest.raises(ParseError):
+        parse_news_rss("<html>blocked</html")
+    many = "<rss><channel>" + "".join(f"<item><title>T{i}</title><link>https://u/{i}</link></item>" for i in range(10)) + "</channel></rss>"
+    assert len(parse_news_rss(many, max_items=3)) == 3
+
+
+def test_gdelt_tolerates_empty_and_malformed_payloads():
+    from app.providers.impl.gdelt import GdeltProvider
+
+    def h(req):
+        if req.url.params["mode"] == "timelinevol":
+            return httpx.Response(200, json={"timeline": [{"series": "Volume", "data": [
+                {"date": "bad", "value": 1}, {"date": "20261203T100000Z", "value": None}, {"date": "20261203T110000Z", "value": 0.5}]}]})
+        return httpx.Response(200, json={"articles": [{"title": "no url"}, {"url": "https://y.example/b", "title": "OK", "seendate": "junk"}]})
+
+    p = GdeltProvider()
+
+    async def nosleep(_):
+        return None
+
+    p.sleep = nosleep
+    res = run(p.collect(ctx_for(h, keywords=["storm"])))
+    assert [s.value for s in res.signals] == [0.5]
+    assert [a.url for a in res.articles] == ["https://y.example/b"]
