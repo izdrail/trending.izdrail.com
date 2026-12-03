@@ -214,10 +214,10 @@ async def ask(db: Session, message: str, client: Optional[OllamaClient] = None, 
     if ev.empty:
         return {**base, "answer": REFUSAL, "has_data": False, "items": [], "sources": [], "llm_status": "not_called"}
     res = await grounded_text(
-        ev, f"Answer the user's question in at most 4 sentences using only the evidence. Cite tags like [T1]. "
+        ev, f"Answer the user's question in at most 4 sentences using only the evidence. Name items by title, never by tag or id. "
             f"Copy numbers exactly. Growth and scores are derived values, say so. Question: {message[:500]}\n"
             "If the evidence does not answer part of it, say you have no data for that part.", client, det,
-        model=ai_settings.ask_model)
+        model=ai_settings.ask_model, inline_tags=False)
     return {**base, "answer": res["text"], "has_data": True, "items": items, "sources": res["sources"],
             "llm_status": res["llm_status"], "deterministic_answer": det,
             "basis": "stored rows only; scores and growth are derived, not search volumes"}

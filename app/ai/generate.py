@@ -20,6 +20,22 @@ SYSTEM = (
 )
 
 
+SYSTEM_PLAIN = (
+    "You are a trends analyst. Use ONLY the evidence lines provided. "
+    "Never invent numbers, dates, names, causes or sources. If the evidence does not say it, do not say it. "
+    "Do NOT write evidence tags, ids or brackets. Name each item by its title or topic name instead. "
+    "Write complete sentences that each start with a named subject. Copy numbers exactly as written. "
+    "Do not predict the future. Be brief."
+)
+_FRAGMENT_RE = re.compile(r"(?:(?:^|[.!?]\s+)|\b(?:and|or|but|while|with|including|plus|as well as)\s+)[\[(]?\s*[SAQVT]\d+\b", re.I)
+
+
+def tag_leaves_fragment(raw: str) -> bool:
+    """True when a citation tag sits where a subject or object should be (sentence start, after a conjunction):
+    stripping it would leave a fragment, so the whole answer is not usable."""
+    return bool(_FRAGMENT_RE.search(raw or ""))
+
+
 def cache_get(db: Session, kind: str, subject: str) -> Optional[dict]:
     row = (db.query(AIInsight).filter(AIInsight.kind == kind, AIInsight.subject == subject,
                                       AIInsight.expires_at > datetime.utcnow())
@@ -43,17 +59,20 @@ def looks_like_reasoning(text: str) -> bool:
 
 
 async def grounded_text(evidence: Evidence, instruction: str, client: Optional[OllamaClient] = None,
-                        fallback: Optional[str] = None, num_predict: int = 500, model: Optional[str] = None) -> dict:
+                        fallback: Optional[str] = None, num_predict: int = 500, model: Optional[str] = None, inline_tags: bool = True) -> dict:
     """Returns {text, sources, grounded, llm_status}. Falls back to `fallback` (built from rows) on any failure."""
     client = client or get_client()
     prompt = f"EVIDENCE:\n{evidence.render()}\n\nTASK: {instruction}"
     try:
-        raw = await client.chat(SYSTEM, prompt, num_predict=num_predict, **({"model": model} if model else {}))
+        raw = await client.chat(SYSTEM if inline_tags else SYSTEM_PLAIN, prompt, num_predict=num_predict, **({"model": model} if model else {}))
     except AIUnavailable as e:
         return {"text": fallback, "sources": evidence.sources(), "grounded": True, "llm_status": f"unavailable: {e}"}
     if looks_like_reasoning(raw):
         return {"text": fallback, "sources": evidence.sources(), "grounded": True,
                 "llm_status": "rejected: model returned reasoning text instead of an answer"}
+    if tag_leaves_fragment(raw):
+        return {"text": fallback, "sources": evidence.sources(), "grounded": True,
+                "llm_status": "rejected: answer used evidence tags in place of words"}
     bad = ungrounded_numbers(raw, evidence.render())
     if bad:
         return {"text": fallback, "sources": evidence.sources(), "grounded": True,

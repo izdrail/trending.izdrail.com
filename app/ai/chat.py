@@ -47,6 +47,6 @@ async def answer(db: Session, message: str, history: Optional[List[dict]] = None
     fallback = "Stored data: " + " | ".join(f.text for f in ev.facts[:6])
     res = await grounded_text(
         ev, f"Answer the user's question using only the evidence. Question: {message[:500]}\n"
-            "If the evidence does not answer it, say you have no data for that part.", client, fallback)
+            "If the evidence does not answer it, say you have no data for that part.", client, fallback, inline_tags=False)
     return {"answer": res["text"], "has_data": True, "sources": res["sources"], "llm_status": res["llm_status"],
             "topics": [t.name for t in topics]}

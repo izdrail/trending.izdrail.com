@@ -151,3 +151,32 @@ def test_topic_question_is_answered_from_topic_rows_not_global_trending(db):
 def test_category_match_is_whole_word(db):
     assert ask.parse("tell me about Michael Caine")["category"] is None
     assert ask.parse("what is trending in ai")["category"] == "ai"
+
+
+def test_tag_in_subject_position_falls_back_to_deterministic(db):
+    seed(db)
+
+    class Frag:
+        model = "x"
+
+        async def chat(self, *a, **k):
+            return "There are several trending topics, and S1. [T1] highlight Zig."
+
+    r = asyncio.run(ask.ask(db, "what is trending in gaming this week", Frag()))
+    assert r["answer"] == r["deterministic_answer"] and r["llm_status"].startswith("rejected")
+
+
+def test_ask_prompt_asks_for_titles_not_tags(db):
+    seed(db)
+    seen = {}
+
+    class Spy:
+        model = "x"
+
+        async def chat(self, system, user, **k):
+            seen["system"], seen["user"] = system, user
+            return "Zig 1.0 released is the top gaming item this week."
+
+    r = asyncio.run(ask.ask(db, "what is trending in gaming this week", Spy()))
+    assert "Do NOT write evidence tags" in seen["system"] and "never by tag" in seen["user"]
+    assert r["llm_status"] == "ok" and r["answer"].startswith("Zig 1.0 released")

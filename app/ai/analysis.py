@@ -33,10 +33,10 @@ async def analyze(db: Session, keyword: str, range_: str = "30d", client: Option
         return {"keyword": keyword, "topic": topic.name, "has_data": False, "message": NO_DATA, "sources": []}
     why = await grounded_text(ev, "In 3 sentences max, explain why this topic is trending using only the evidence: "
                                   "what the numbers show and which news headlines relate. If the evidence cannot say why, say so.",
-                              client, _fallback_summary(ev))
+                              client, _fallback_summary(ev), inline_tags=False)
     news = await grounded_text(ev, "Summarise the news headlines in the evidence in 2 sentences. If there are none, say no news is stored.",
                                client, "News headlines: " + "; ".join(f.text for f in ev.facts if f.type == "article")
-                               if any(f.type == "article" for f in ev.facts) else "No news stored for this topic.")
+                               if any(f.type == "article" for f in ev.facts) else "No news stored for this topic.", inline_tags=False)
     aud = await grounded_list(ev, "Name up to 3 likely audiences or industries interested in this topic, each justified by a specific evidence line.", client)
     opp = await grounded_list(ev, "Suggest up to 3 content or product opportunities that follow from the evidence (e.g. a question people ask with no answer). Label each as a suggestion.", client)
     payload = {
