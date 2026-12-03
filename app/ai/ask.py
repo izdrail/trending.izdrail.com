@@ -160,7 +160,7 @@ def build(q: Dict, rows: Dict[str, list]) -> tuple:
     lines = []
     for t in rows["topics"]:
         tag = f"T{t['rank']}"
-        txt = (f"Topic #{t['rank']}: {t['topic']} (derived score {t['score']}, growth {_pct(t['growth_pct'])}, "
+        txt = (f"Topic: {t['topic']} (derived score {t['score']}, growth {_pct(t['growth_pct'])}, "
                f"sources: {', '.join(t['providers'])})")
         ev.facts.append(Fact(tag, txt, "signal", t["rank"], None))
         items.append({"tag": tag, "type": "topic", "title": t["topic"], "metric_type": "derived",
@@ -171,7 +171,7 @@ def build(q: Dict, rows: Dict[str, list]) -> tuple:
         items.append({"tag": tag, "type": "news", "title": n["title"], "source": n["source"], "url": n["url"]})
     for r in rows["social"]:
         tag = f"S{r.id}"
-        ev.facts.append(Fact(tag, f"{r.provider}: \"{r.keyword}\" ({r.metric_name} {int(r.value or 0)}, {r.metric_type})", "signal", r.id, r.source_url))
+        ev.facts.append(Fact(tag, f"{r.provider}: \"{r.keyword}\" (a popular item on {r.provider} right now)", "signal", r.id, r.source_url))
         items.append({"tag": tag, "type": "social", "title": r.keyword, "platform": r.provider, "metric": r.metric_name,
                       "value": r.value, "metric_type": r.metric_type, "url": r.source_url})
     for r in rows["questions"]:

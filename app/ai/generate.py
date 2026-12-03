@@ -25,6 +25,7 @@ SYSTEM_PLAIN = (
     "Never invent numbers, dates, names, causes or sources. If the evidence does not say it, do not say it. "
     "Do NOT write evidence tags, ids or brackets. Name each item by its title or topic name instead. "
     "Write complete sentences that each start with a named subject. Copy numbers exactly as written. "
+    "Do not quote raw platform counts (points, upvotes, views, stars, comments); mention only derived score and growth percentages. "
     "Do not predict the future. Be brief."
 )
 _FRAGMENT_RE = re.compile(r"(?:(?:^|[.!?]\s+)|\b(?:and|or|but|while|with|including|plus|as well as)\s+)[\[(]?\s*[SAQVT]\d+\b", re.I)

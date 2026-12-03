@@ -178,5 +178,5 @@ def test_ask_prompt_asks_for_titles_not_tags(db):
             return "Zig 1.0 released is the top gaming item this week."
 
     r = asyncio.run(ask.ask(db, "what is trending in gaming this week", Spy()))
-    assert "Do NOT write evidence tags" in seen["system"] and "never by tag" in seen["user"]
+    assert "Do NOT write evidence tags" in seen["system"] and "raw platform counts" in seen["system"] and "never by tag" in seen["user"]
     assert r["llm_status"] == "ok" and r["answer"].startswith("Zig 1.0 released")
