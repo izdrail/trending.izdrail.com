@@ -77,9 +77,27 @@ def keyword_history(kw: str, range: str = Query("30d", pattern="^(24h|7d|30d|90d
     return envelope(db, h, range=range, geo=geo or "WW", known=True)
 
 
+def _news_by_words(db: Session, kw: str, limit: int = 5) -> list:
+    """A long keyword (an article-like title) rarely appears verbatim in another headline. Fall back to its distinctive
+    words, and only keep articles whose title matches at least two of them (one if the keyword has only one)."""
+    words = sorted(_words(kw), key=lambda w: -len(w))[:4]
+    if not words:
+        return []
+    need = 2 if len(words) > 1 else 1
+    found = {}
+    for w in words:
+        for n in news_svc.list_news(db, q=w, sort="latest", limit=20):
+            found.setdefault(n["id"], n)
+    scored = [(sum(1 for w in words if w in _words(n["title"])), n) for n in found.values()]
+    keep = [n for c, n in sorted(scored, key=lambda x: -x[0]) if c >= need]
+    return keep[:limit]
+
+
 def _related(db: Session, kw: str) -> dict:
     """Stored-only context for a keyword: news, questions and social mentions. Empty lists mean nothing collected."""
     news = news_svc.list_news(db, q=kw, sort="latest", limit=5)
+    if not news:
+        news = _news_by_words(db, kw)
     qs = db.query(QuestionRow).filter(func.lower(QuestionRow.keyword).contains(kw.lower().strip())) \
         .order_by(QuestionRow.captured_at.desc()).limit(10).all()
     soc = db.query(SignalRow).filter(func.lower(SignalRow.keyword).contains(kw.lower().strip()),
@@ -90,7 +108,7 @@ def _related(db: Session, kw: str) -> dict:
                         "metric_type": r.metric_type, "value": r.value} for r in soc]}
 
 
-_STOP = {"the", "and", "for", "with", "how", "what", "why", "who", "are", "was", "can", "you", "your", "from", "this", "that", "new"}
+_STOP = {"the", "and", "for", "with", "how", "what", "why", "who", "are", "was", "can", "you", "your", "from", "this", "that", "new", "linked", "says", "said", "after", "about", "into", "over", "report", "reports", "more", "than", "have", "has", "not", "all", "its", "his", "her"}
 
 
 def _words(text: str) -> set:

@@ -44,3 +44,17 @@ def test_cluster_titles_matches_bruteforce():
     roots = {}
     expected = [roots.setdefault(find(i), len(roots)) for i in range(len(titles))]
     assert cluster_titles(titles, 0.6) == expected
+
+
+def test_long_keyword_news_falls_back_to_distinctive_words(db, monkeypatch):
+    from app.api.routers import v2
+    arts = [{"id": 1, "title": "Nvidia chips smuggled to Iran, report says"}, {"id": 2, "title": "Nvidia earnings beat"},
+            {"id": 3, "title": "Iran talks resume"}]
+
+    def fake(db_, q=None, **k):
+        return [a for a in arts if q and q.lower() in a["title"].lower()]
+
+    monkeypatch.setattr(v2.news_svc, "list_news", fake)
+    got = v2._news_by_words(db, "Nvidia chips linked to Iran satellite")
+    assert [a["id"] for a in got] == [1]          # needs 2 distinctive words, not just "nvidia" or "iran"
+    assert v2._related(db, "Nvidia chips linked to Iran satellite")["news"][0]["id"] == 1
