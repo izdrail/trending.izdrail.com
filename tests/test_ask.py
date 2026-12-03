@@ -180,3 +180,19 @@ def test_ask_prompt_asks_for_titles_not_tags(db):
     r = asyncio.run(ask.ask(db, "what is trending in gaming this week", Spy()))
     assert "Do NOT write evidence tags" in seen["system"] and "raw platform counts" in seen["system"] and "never by tag" in seen["user"]
     assert r["llm_status"] == "ok" and r["answer"].startswith("Zig 1.0 released")
+
+
+def test_rising_question_on_young_dataset_falls_back_honestly(db):
+    import asyncio
+    from datetime import datetime
+    from app.ai import ask as ask_mod
+    from app.db.repository import save_result
+    from app.providers.dto import CollectionResult, MetricType, Signal
+    from app.services.rollup import rollup_recent
+    now = datetime.utcnow()
+    save_result(db, CollectionResult(signals=[Signal(provider="hackernews", keyword="New console launch", metric_name="points",
+                                                     metric_type=MetricType.MEASURED, value=300, captured_at=now)]))
+    rollup_recent(db, now)
+    r = asyncio.run(ask_mod.ask(db, "What is rising this week?", client=None, now=now))
+    assert r["has_data"] and r["note"] and "enough history" in r["answer"] and "New console launch" in r["answer"]
+    assert r["llm_status"] == "not_called" and r["interpreted"]["kind"] == "rising"

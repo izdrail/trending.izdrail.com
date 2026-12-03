@@ -134,6 +134,15 @@ def retrieve(db: Session, q: Dict, now: Optional[datetime] = None) -> Dict[str, 
         return retrieve_subject(db, q, now)
     since = now - timedelta(days=RANGE_DAYS[q["range"]])
     topics = tq.ranked_topics(db, q["range"], None, q["category"], q["kind"], 8, now)
+    if not topics and q["kind"] in ("rising", "declining"):
+        # Daily history is too short on a young dataset: measure the change on hourly buckets instead.
+        topics = tq.ranked_topics(db, q["range"], None, q["category"], q["kind"], 8, now, period="hour")
+        if not topics:
+            # Still nothing measurable: say so, and show what is prominent instead of a bare refusal.
+            q["fallback_from"] = q["kind"]
+            topics = tq.ranked_topics(db, q["range"], None, q["category"], "trending", 8, now)
+            for t in topics:
+                t["growth_pct"] = None
     news = news_svc.list_news(db, category=q["category"], start=since, sort="trending", limit=5)
     sq = db.query(SignalRow).filter(SignalRow.provider.in_(SOCIAL), SignalRow.captured_at >= since)
     if q["category"]:
@@ -213,11 +222,20 @@ async def ask(db: Session, message: str, client: Optional[OllamaClient] = None, 
         return {"interpreted": {"category": None, "range": None, "kind": None}, "answer": UNCLEAR, "has_data": False,
                 "items": [], "sources": [], "llm_status": "not_called"}
     rows = retrieve(db, q, now)
-    ev, items, det = build(q, rows)
+    note = None
+    if q.get("fallback_from") and rows["topics"]:
+        word = "rising" if q["fallback_from"] == "rising" else "declining"
+        note = (f"There isn't enough history collected yet to say what is {word}, because that needs a few days of data. "
+                "Here is what is most prominent right now instead.")
+    ev, items, det = build({**q, "kind": "trending"} if note else q, rows)
     base = {"interpreted": {"category": q["category"], "range": q["range"], "kind": q["kind"],
                             **({"subject": q["subject"]} if q.get("subject") else {})}}
     if ev.empty:
         return {**base, "answer": REFUSAL, "has_data": False, "items": [], "sources": [], "llm_status": "not_called"}
+    if note:  # the question's premise (rising/declining) is unmeasured: do not let the model echo it as fact
+        return {**base, "answer": f"{note} {det}", "note": note, "has_data": True, "items": items,
+                "sources": [], "llm_status": "not_called", "deterministic_answer": det,
+                "basis": "stored rows only; scores are derived, not search volumes"}
     res = await grounded_text(
         ev, f"Answer the user's question in at most 4 sentences using only the evidence. Name items by title, never by tag or id. "
             f"Write in plain, friendly language for a general reader; do not mention scores, rankings numbers or percentages. "
@@ -225,6 +243,6 @@ async def ask(db: Session, message: str, client: Optional[OllamaClient] = None, 
             "Answer with what the evidence has. Do not mention missing data, unavailable figures or what you cannot say, "
             "unless the evidence has nothing at all about the question.", client, det,
         model=ai_settings.ask_model, inline_tags=False)
-    return {**base, "answer": res["text"], "has_data": True, "items": items, "sources": res["sources"],
+    return {**base, "answer": f"{note} {res['text']}" if note else res["text"], "note": note, "has_data": True, "items": items, "sources": res["sources"],
             "llm_status": res["llm_status"], "deterministic_answer": det,
             "basis": "stored rows only; scores and growth are derived, not search volumes"}

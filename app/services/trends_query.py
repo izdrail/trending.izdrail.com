@@ -131,9 +131,13 @@ def merge_similar(items: List[dict], threshold: float = 0.7) -> List[dict]:
 
 
 def ranked_topics(db: Session, range_: str = "7d", geo: Optional[str] = None, category: Optional[str] = None,
-                  kind: str = "trending", limit: int = 20, now: Optional[datetime] = None) -> List[dict]:
-    """kind: trending (score) | rising (growth desc) | declining (growth asc)."""
+                  kind: str = "trending", limit: int = 20, now: Optional[datetime] = None,
+                  period: Optional[str] = None) -> List[dict]:
+    """kind: trending (score) | rising (growth desc) | declining (growth asc).
+    period overrides the bucket size ("hour") so young datasets can still show movement inside a long window."""
     w = make_window(range_, now)
+    if period:
+        w = Window(period, w.start, w.end, range_)
     rows = _rows(db, w, geo=geo)
     if category:
         cat_ids = {t.id for t in db.query(Topic.id).filter(Topic.category == category)}
