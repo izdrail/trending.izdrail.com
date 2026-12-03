@@ -22,6 +22,11 @@ from app.services import news as news_svc
 from app.services import trends_query as tq
 
 SOCIAL = ("hackernews", "devto", "stackexchange", "lobsters", "producthunt", "mastodon", "bluesky", "reddit", "youtube")
+UNCLEAR = ("I couldn't tell what you want to know. Try something like \"what is trending in AI this week\", "
+           "\"fastest rising topics this month\" or \"top news in gaming today\".")
+INTENT_WORDS = {"trending", "trend", "trends", "popular", "hot", "buzz", "viral", "top", "best", "happening", "talking",
+                "discussed", "news", "headlines", "stories", "rising", "growing", "falling", "declining", "emerging",
+                "surging", "breakout", "exploding", "fastest", "questions", "asking", "interesting", "new", "latest"}
 REFUSAL = ("I don't have collected data matching that yet, so I can't answer it. "
            "Collection may not have run, or nothing is stored for that category and period.")
 SYNONYMS = {
@@ -69,7 +74,9 @@ def parse(message: str) -> Dict:
         kind = "rising"
     else:
         kind = "trending"
-    return {"category": category, "range": range_, "kind": kind,
+    understood = bool(category or any(k in m for k, _ in WINDOWS) or words & INTENT_WORDS
+                      or any(w in m for w in ("declin", "fall", "drop", "losing", "cooling", "dying", "people ask")))
+    return {"understood": understood, "category": category, "range": range_, "kind": kind,
             "want_news": any(w in words for w in ("news", "headlines", "stories", "article", "articles")),
             "want_social": any(w in words for w in ("social", "reddit", "hn", "hackernews", "mastodon", "bluesky", "dev", "discussed", "discussion", "community")),
             "want_questions": "questions" in words or "people ask" in m or "asking" in words}
@@ -140,6 +147,9 @@ def build(q: Dict, rows: Dict[str, list]) -> tuple:
 
 async def ask(db: Session, message: str, client: Optional[OllamaClient] = None, now: Optional[datetime] = None) -> dict:
     q = parse(message)
+    if not q["understood"]:
+        return {"interpreted": {"category": None, "range": None, "kind": None}, "answer": UNCLEAR, "has_data": False,
+                "items": [], "sources": [], "llm_status": "not_called"}
     rows = retrieve(db, q, now)
     ev, items, det = build(q, rows)
     base = {"interpreted": {"category": q["category"], "range": q["range"], "kind": q["kind"]}}

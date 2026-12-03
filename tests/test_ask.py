@@ -100,3 +100,23 @@ def test_ask_uses_configurable_non_thinking_model(db, monkeypatch):
     r = asyncio.run(ask.ask(db, "what is trending in gaming this week", Ok()))
     assert seen["model"] == "gemma3:4b"
     assert r["llm_status"] == "ok" or r["llm_status"].startswith("rejected")
+
+
+def test_gibberish_is_refused_without_model_or_rows(db):
+    seed(db)
+
+    class Boom:
+        async def chat(self, *a, **k):
+            raise AssertionError("model must not be called for unintelligible input")
+
+    r = asyncio.run(ask.ask(db, "asdkjh qwpoei zxmnc", Boom()))
+    assert r["has_data"] is False and r["items"] == [] and r["llm_status"] == "not_called"
+    assert "couldn't tell" in r["answer"]
+    assert ask.parse("what is trending")["understood"] and ask.parse("gaming")["understood"]
+
+
+def test_reasoning_openers_detected():
+    from app.ai.generate import looks_like_reasoning
+    for t in ("First, the user's question is about X.", "Okay, let me see", "The user's query asks...", "So, the user wants"):
+        assert looks_like_reasoning(t)
+    assert not looks_like_reasoning("Zig leads gaming this week.")

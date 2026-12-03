@@ -35,7 +35,7 @@ def cache_put(db: Session, kind: str, subject: str, payload: dict, model: str) -
     db.commit()
 
 
-_LEAK_RE = re.compile(r"^\s*(we are given|we need to|okay,? (let|so|i)|let me|let's|first,? (i|we)|the user (is asking|wants)|i need to|looking at the evidence|hmm)", re.I)
+_LEAK_RE = re.compile(r"^\s*(we are given|we need to|we are asked|okay,? (let|so|i)|let me|let's|first,? (i|we|the user|let)|the user'?s? (is asking|wants|question|asked|query)|i need to|i should|i'll (start|need)|looking at the evidence|hmm|alright|so,? (the user|i|we))", re.I)
 
 
 def looks_like_reasoning(text: str) -> bool:
