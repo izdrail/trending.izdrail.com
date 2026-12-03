@@ -1,0 +1,144 @@
+"""In-process collection scheduler (same pattern as Trafic): provider-specific intervals,
+failure backoff, one run per provider at a time, every run recorded in provider_runs."""
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+from datetime import datetime, timedelta
+from typing import Callable, Dict, List, Optional
+
+from sqlalchemy.orm import Session
+
+from app.core.categories import CATEGORIES  # noqa: F401  (re-exported for providers)
+from app.core.logging import logger
+from app.db.models import ProviderRun
+from app.db.repository import save_result
+from app.providers.base import CollectContext, Provider, ProviderStatus
+from app.providers.http import HttpClient
+from app.providers.registry import all_providers, get_provider, provider_status
+
+MAX_BACKOFF_FACTOR = 8
+
+
+class Scheduler:
+    def __init__(self, session_factory: Callable[[], Session], http_factory: Callable[[], HttpClient] = HttpClient,
+                 env: Optional[Dict[str, str]] = None, max_parallel: int = 4,
+                 geos: Optional[List[str]] = None):
+        self._session_factory = session_factory
+        self._http_factory = http_factory
+        self._env = env if env is not None else dict(os.environ)
+        self._locks: Dict[str, asyncio.Lock] = {}
+        self._sem = asyncio.Semaphore(max_parallel)
+        self._geos = geos or [g for g in self._env.get("COLLECT_GEOS", "US,GB").split(",") if g]
+        self._task: Optional[asyncio.Task] = None
+        self._stop = asyncio.Event()
+
+    # ---- state helpers -------------------------------------------------
+    def _recent_runs(self, db: Session, name: str, limit: int = 12) -> List[ProviderRun]:
+        return (db.query(ProviderRun).filter(ProviderRun.provider == name)
+                .order_by(ProviderRun.started_at.desc()).limit(limit).all())
+
+    def consecutive_failures(self, db: Session, name: str) -> int:
+        n = 0
+        for r in self._recent_runs(db, name):
+            if r.status == "failed":
+                n += 1
+            elif r.status == "ok":
+                break
+        return n
+
+    def is_due(self, db: Session, p: Provider, now: datetime) -> bool:
+        runs = self._recent_runs(db, p.name, 1)
+        if not runs:
+            return True
+        last = runs[0]
+        if last.status == "running":
+            return False
+        factor = min(2 ** self.consecutive_failures(db, p.name), MAX_BACKOFF_FACTOR)
+        return now >= last.started_at + timedelta(minutes=p.default_interval_minutes * factor)
+
+    def recover_stale_runs(self) -> int:
+        db = self._session_factory()
+        try:
+            rows = db.query(ProviderRun).filter(ProviderRun.status == "running").all()
+            for r in rows:
+                r.status, r.error, r.finished_at = "failed", "interrupted by restart", datetime.utcnow()
+            db.commit()
+            return len(rows)
+        finally:
+            db.close()
+
+    # ---- running -------------------------------------------------------
+    async def run_provider(self, name: str) -> Optional[ProviderRun]:
+        p = get_provider(name)
+        if p is None:
+            raise KeyError(name)
+        if provider_status(p, self._env) != ProviderStatus.AVAILABLE:
+            return None
+        lock = self._locks.setdefault(name, asyncio.Lock())
+        if lock.locked():
+            return None
+        async with lock, self._sem:
+            db = self._session_factory()
+            http = self._http_factory()
+            started = datetime.utcnow()
+            run = ProviderRun(provider=name, started_at=started, status="running", items=0)
+            db.add(run)
+            db.commit()
+            t0 = time.monotonic()
+            try:
+                result = await p.collect(CollectContext(http=http, geos=self._geos, env=self._env))
+                counts = save_result(db, result)
+                run.status, run.items = "ok", sum(counts.values())
+                logger.info("provider %s ok: %s", name, counts)
+            except Exception as e:  # recorded, never crashes the loop
+                db.rollback()
+                run.status, run.error = "failed", f"{type(e).__name__}: {e}"[:1000]
+                logger.warning("provider %s failed: %s", name, run.error)
+            finally:
+                run.finished_at = datetime.utcnow()
+                run.duration_ms = int((time.monotonic() - t0) * 1000)
+                db.add(run)
+                db.commit()
+                db.refresh(run)
+                db.expunge(run)
+                db.close()
+                await http.aclose()
+            return run
+
+    async def tick(self, now: Optional[datetime] = None) -> List[str]:
+        now = now or datetime.utcnow()
+        due: List[str] = []
+        db = self._session_factory()
+        try:
+            for p in all_providers():
+                if provider_status(p, self._env) == ProviderStatus.AVAILABLE and self.is_due(db, p, now):
+                    due.append(p.name)
+        finally:
+            db.close()
+        await asyncio.gather(*(self.run_provider(n) for n in due))
+        return due
+
+    # ---- loop ----------------------------------------------------------
+    async def _loop(self, tick_seconds: int) -> None:
+        while not self._stop.is_set():
+            try:
+                await self.tick()
+            except Exception:
+                logger.exception("scheduler tick failed")
+            try:
+                await asyncio.wait_for(self._stop.wait(), timeout=tick_seconds)
+            except asyncio.TimeoutError:
+                pass
+
+    def start(self, tick_seconds: int = 30) -> None:
+        self.recover_stale_runs()
+        self._stop.clear()
+        self._task = asyncio.create_task(self._loop(tick_seconds))
+
+    async def stop(self) -> None:
+        self._stop.set()
+        if self._task:
+            await self._task
+            self._task = None
