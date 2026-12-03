@@ -6,7 +6,18 @@ on:
       - "main"
 
 jobs:
+  test:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v3
+      - name: Run tests
+        run: |
+          python3 -m venv .venv-ci
+          . .venv-ci/bin/activate
+          pip install -q -r requirements-dev.txt
+          python -m pytest -q
   docker:
+    needs: test
     runs-on: self-hosted
     steps:
       -

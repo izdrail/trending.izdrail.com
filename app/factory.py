@@ -1,0 +1,43 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from app.api.routers import admin, comparisons, exports, meta, providers, system, trending, trends
+from app.core.config import settings
+from app.core.logging import logger
+from app.core.middleware import register_middleware
+from app.db.migrations import run_migrations
+from app.db.session import SessionLocal, engine
+from app.jobs.scheduler import Scheduler
+from app.providers.registry import discover
+
+
+def create_app(start_scheduler: bool = None) -> FastAPI:
+    start = settings.SCHEDULER_ENABLED if start_scheduler is None else start_scheduler
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        run_migrations(engine)
+        discover()
+        logger.info("Starting TrendsPy API v%s", settings.APP_VERSION)
+        if start:
+            app.state.scheduler = Scheduler(SessionLocal)
+            app.state.scheduler.start(settings.SCHEDULER_TICK_SECONDS)
+        yield
+        if getattr(app.state, "scheduler", None):
+            await app.state.scheduler.stop()
+        logger.info("Shutting down API")
+
+    app = FastAPI(title=settings.APP_TITLE, description=settings.APP_DESCRIPTION,
+                  version=settings.APP_VERSION, lifespan=lifespan)
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True,
+                       allow_methods=["*"], allow_headers=["*"])
+    Path("static").mkdir(exist_ok=True)
+    app.mount("/static", StaticFiles(directory="static"), name="static")
+    register_middleware(app)
+    for r in (system, trends, trending, meta, exports, comparisons, admin, providers):
+        app.include_router(r.router)
+    return app

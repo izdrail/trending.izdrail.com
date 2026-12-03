@@ -1,4 +1,11 @@
 .idea
 __pycache__
 venv
+.venv-ci
 .env
+*.db
+logs/
+data/
+.pytest_cache
+node_modules
+web/dist
