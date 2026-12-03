@@ -68,8 +68,13 @@ def save_result(db: Session, result: CollectionResult) -> Dict[str, int]:
                            source_url=q.source_url, captured_at=q.captured_at, extra=q.extra))
         counts["questions"] += 1
 
+    seen_videos = set()
     for v in result.videos:
         cap = (v.captured_at or now).replace(minute=0, second=0, microsecond=0)
+        vkey = (v.provider, v.video_id, cap)
+        if vkey in seen_videos:  # same video in several geos' charts within one batch
+            continue
+        seen_videos.add(vkey)
         if db.query(VideoRow.id).filter_by(provider=v.provider, video_id=v.video_id, captured_at=cap).first():
             continue
         topic_id = get_or_create_topic(db, v.keyword, v.category).id if v.keyword and normalize_keyword(v.keyword) else None

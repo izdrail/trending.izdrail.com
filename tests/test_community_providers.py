@@ -85,12 +85,41 @@ def test_bluesky_rank_and_link():
     assert len(r.signals) == 1 and r.signals[0].value == 1 and r.signals[0].source_url.startswith("https://bsky.app/")
 
 
-def test_reddit_is_link_and_title_only():
-    r = run(get_provider("reddit").collect(ctx(lambda req: httpx.Response(200, text=ATOM))))
+REDDIT_JSON = {"data": {"children": [
+    {"data": {"title": "T1", "permalink": "/r/x/comments/1/t1/", "score": 4200, "num_comments": 7, "selftext": "BODY"}},
+    {"data": {"title": "nsfw", "permalink": "/r/x/comments/2/n/", "score": 9, "over_18": True}}]}}
+
+
+def test_reddit_json_stores_title_link_score_only():
+    r = run(get_provider("reddit").collect(ctx(lambda req: httpx.Response(200, json=REDDIT_JSON))))
     assert len(r.signals) == 6
     s = r.signals[0]
-    assert s.metric_name == "rank" and s.source_url == "https://example.test/a"
-    assert set(s.extra) == {"subreddit", "lower_is_better"}  # no post content stored
+    assert s.metric_name == "score" and s.value == 4200 and s.source_url == "https://www.reddit.com/r/x/comments/1/t1/"
+    assert set(s.extra) == {"subreddit", "comments"} and "BODY" not in str(s)
+
+
+def test_reddit_falls_back_to_rss_on_non_blocking_json_error():
+    def h(req):
+        return httpx.Response(200, text=ATOM) if req.url.path.endswith(".rss") else httpx.Response(404)
+
+    c = ctx(h)
+    c.http.retries = 0
+    r = run(get_provider("reddit").collect(c))
+    assert r.signals and r.signals[0].metric_name == "rank"
+
+
+def test_reddit_blocked_stops_quickly_and_raises():
+    calls = []
+
+    def h(req):
+        calls.append(str(req.url))
+        return httpx.Response(403)
+
+    c = ctx(h)
+    c.http.retries = 0
+    with pytest.raises(RuntimeError, match="blocked"):
+        run(get_provider("reddit").collect(c))
+    assert len(calls) == 1  # no sibling endpoint, no next subreddit
 
 
 def test_autocomplete_questions_deduped():
@@ -134,19 +163,6 @@ def test_blocked_stubs(name):
         run(p.collect(ctx(lambda r: httpx.Response(200))))
 
 
-def test_reddit_partial_failure_keeps_data_and_total_failure_raises():
-    def partial(req):
-        return httpx.Response(429) if "technology" in str(req.url) else httpx.Response(200, text=ATOM)
-
-    c = ctx(partial)
-    c.http.retries = 0
-    assert len(run(get_provider("reddit").collect(c)).signals) == 5
-    c2 = ctx(lambda r: httpx.Response(429))
-    c2.http.retries = 0
-    with pytest.raises(RuntimeError):
-        run(get_provider("reddit").collect(c2))
-
-
 def test_devto_merges_top_and_rising_and_keeps_link_only():
     seen = []
 
@@ -169,3 +185,28 @@ def test_devto_merges_top_and_rising_and_keeps_link_only():
     assert "SECRET BODY" not in str(by["Only rising"].extra)
     assert {"top": "1", "per_page": "30"} in seen
     assert provider_status(get_provider("devto")) == ProviderStatus.AVAILABLE
+
+
+def test_youtube_batch_dedupes_same_video_across_geos_and_searches_tracked_keywords(db):
+    import app.providers.impl.youtube as yt
+    from app.db.repository import save_result
+    yt._last_search.clear()
+    seen = []
+
+    def h(req):
+        u = req.url
+        seen.append(u.path)
+        if u.path.endswith("/search"):
+            return httpx.Response(200, json={"items": [{"id": {"videoId": "v1"}}]})
+        return httpx.Response(200, json={"items": [{"id": "v1", "snippet": {"title": "T"}, "statistics": {"viewCount": "9"}}]})
+
+    c = ctx(h, geos=["GB", "US"], keywords=["rust", "go", "zig", "c", "d"], env={"YOUTUBE_API_KEY": "k"})
+    r = run(get_provider("youtube").collect(c))
+    assert seen.count("/youtube/v3/search") == 3  # capped by YOUTUBE_SEARCH_MAX_KEYWORDS
+    save_result(db, r)  # same video in both geos and in search results must not violate the unique key
+    from app.db.models import VideoRow
+    assert db.query(VideoRow).filter_by(video_id="v1").count() == 1
+    # second run inside the search interval skips the expensive search.list calls
+    seen.clear()
+    run(get_provider("youtube").collect(c))
+    assert "/youtube/v3/search" not in seen

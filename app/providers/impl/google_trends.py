@@ -66,7 +66,12 @@ class GoogleTrendsProvider(Provider):
 
 def _default_client():
     from trendspy import Trends
-    return Trends(request_delay=2.0)
+    t = Trends(request_delay=4.0)
+    try:  # look like a normal visit to the Trends site
+        t.session.headers.update({"Referer": "https://trends.google.com/trends/explore", "Accept-Language": "en-US,en;q=0.9"})
+    except Exception:
+        pass
+    return t
 
 
 def _col(df: Any, kw: str):
@@ -78,9 +83,9 @@ class GoogleTrendsInterestProvider(Provider):
     name = "google_trends_interest"
     display_name = "Google Trends (interest and related)"
     capabilities = Capabilities(interest_history=True, geo=True)
-    default_interval_minutes = 360
+    default_interval_minutes = 720  # throttled from datacenter IPs; the scheduler multiplies this by 2^failures (max 8x) after a 429
     terms_note = "Google Trends interest is a relative 0-100 index per query, not a search count. Related queries with 'Breakout' are stored as growth 5000."
-    max_keywords_per_run = 5
+    max_keywords_per_run = 3
     client_factory: Callable[[], Any] = staticmethod(_default_client)
 
     def _fetch(self, keyword: str, geo: str, timeframe: str) -> CollectionResult:
@@ -127,6 +132,8 @@ class GoogleTrendsInterestProvider(Provider):
                 except Exception as e:
                     errors.append(f"{kw}: {e}")
                     if "quota" in str(e).lower() or "429" in str(e):
+                        if out.signals:  # keep what we have and stop; never keep hitting a throttled endpoint
+                            return out
                         raise RuntimeError(f"Google Trends throttled: {e}")
                     continue
                 out.signals += part.signals
