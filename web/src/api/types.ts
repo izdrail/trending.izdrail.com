@@ -44,6 +44,7 @@ export interface Article {
   keyword: string | null;
   cluster_key: string | null;
   summary?: string | null;
+  provider?: string;
 }
 
 export interface Question {

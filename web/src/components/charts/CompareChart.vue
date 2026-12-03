@@ -16,7 +16,7 @@ const option = computed<EChartsCoreOption>(() => ({
   grid: { left: 40, right: 16, top: 36, bottom: 28 },
   xAxis: {
     type: 'time',
-    axisLabel: { color: 'rgba(255,255,255,0.45)' },
+    axisLabel: { color: 'rgba(255,255,255,0.45)', hideOverlap: true },
     axisLine: { lineStyle: { color: 'rgba(255,255,255,0.15)' } },
   },
   yAxis: {

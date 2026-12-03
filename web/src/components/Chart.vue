@@ -40,7 +40,7 @@ watch(() => props.option, render, { deep: true });
 </script>
 
 <template>
-  <div class="relative" :style="{ height: height ?? '300px' }">
+  <div class="relative" :style="{ height: empty ? '110px' : (height ?? '300px') }">
     <div v-if="loading" class="absolute inset-0 flex items-center justify-center text-white/40 text-sm">Loading chart…</div>
     <div v-else-if="empty" class="absolute inset-0 flex items-center justify-center text-white/40 text-sm" role="status">No data for this selection.</div>
     <div ref="el" class="w-full h-full" role="img" :aria-label="ariaLabel ?? 'chart'" />
