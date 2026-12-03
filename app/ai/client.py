@@ -67,7 +67,7 @@ class OllamaClient:
         if cached is not None:
             return cached
         body: Dict[str, Any] = {
-            "model": model or self.model, "messages": messages, "stream": False, "think": False,
+            "model": model or self.model, "messages": messages, "stream": False, "think": False, "keep_alive": ai_settings.keep_alive,
             "options": {"temperature": temperature, "num_predict": num_predict},
         }
         if json_mode:

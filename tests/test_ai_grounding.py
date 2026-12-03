@@ -45,3 +45,8 @@ def test_strip_tags_leaves_no_stray_punctuation():
 def test_strip_tags_repairs_sentence_start():
     from app.ai.grounding import strip_tags
     assert strip_tags("[T1] indicates a trend. (S2) shows more.") == "Indicates a trend. Shows more."
+
+
+def test_strip_tags_drops_dangling_conjunction():
+    from app.ai.grounding import strip_tags
+    assert strip_tags("There are several trending topics, and [T4]. Each has a score.") == "There are several trending topics. Each has a score."

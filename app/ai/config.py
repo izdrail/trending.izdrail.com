@@ -22,6 +22,11 @@ class AISettings:
         return os.getenv("AI_ASK_MODEL", "gemma3:4b")
 
     @property
+    def keep_alive(self) -> str:
+        # keeps the model loaded between requests: the first call after idle spent ~12s just loading gemma3
+        return os.getenv("AI_KEEP_ALIVE", "30m")
+
+    @property
     def timeout(self) -> float:
         return float(os.getenv("AI_TIMEOUT_SECONDS", "90"))
 

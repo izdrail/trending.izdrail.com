@@ -118,6 +118,7 @@ def strip_tags(text: str) -> str:
     out = re.sub(r"\s+([.,;:!?])", r"\1", out)
     out = re.sub(r"([,;])(?:\s*[,;])+", r"\1", out)
     out = re.sub(r",\s*([.!?])", r"\1", out).strip()
+    out = re.sub(r"[,\s]+(?:and|or|but|with|including|plus|as well as)\s*([.!?])", r"\1", out, flags=re.I)  # conjunction left dangling by a removed tag
     out = re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), out)  # repair sentence starts after a tag was removed
     return out
 
