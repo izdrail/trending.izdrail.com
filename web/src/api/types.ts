@@ -88,3 +88,14 @@ export interface AiDiscoveryItem {
   reason: string;
   sources?: { type: string; id?: string | number; url?: string }[];
 }
+
+export interface AskItem {
+  tag: string; type: 'topic' | 'news' | 'social' | 'question'; title: string; url?: string | null;
+  metric_type?: string; score?: number; growth_pct?: number | null; providers?: string[];
+  source?: string | null; platform?: string; metric?: string; value?: number | null;
+}
+export interface AskResult {
+  answer: string; has_data: boolean; items: AskItem[]; llm_status: string;
+  interpreted: { category: string | null; range: string; kind: string };
+  basis?: string;
+}

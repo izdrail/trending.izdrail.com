@@ -1,0 +1,153 @@
+"""Ask: natural-language questions over the stored dataset ("what is trending in gaming today").
+
+Flow: parse the question into (category, window, kind, extras) -> retrieve rows -> build numbered evidence ->
+deterministic answer always built from the rows -> local model only rewords it (numbers are checked against the evidence;
+any failure returns the deterministic answer). No rows -> refusal without calling the model."""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta
+from typing import Dict, List, Optional
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.ai.client import OllamaClient
+from app.ai.generate import grounded_text
+from app.ai.grounding import Evidence, Fact
+from app.core.categories import CATEGORIES
+from app.db.models import QuestionRow, SignalRow
+from app.services import news as news_svc
+from app.services import trends_query as tq
+
+SOCIAL = ("hackernews", "devto", "stackexchange", "lobsters", "producthunt", "mastodon", "bluesky", "reddit", "youtube")
+REFUSAL = ("I don't have collected data matching that yet, so I can't answer it. "
+           "Collection may not have run, or nothing is stored for that category and period.")
+SYNONYMS = {
+    "ai": ("ai", "artificial intelligence", "machine learning", "llm"),
+    "technology": ("tech", "technology"),
+    "software-development": ("dev", "developer", "developers", "programming", "software", "coding"),
+    "finance": ("finance", "crypto", "stocks", "markets", "investing"),
+    "entertainment": ("entertainment", "movies", "film", "music", "tv", "celebrity", "celebrities"),
+    "gaming": ("gaming", "games", "game", "esports"),
+    "sports": ("sports", "sport", "football", "soccer", "nba", "nfl"),
+    "politics": ("politics", "political", "election", "elections"),
+    "health": ("health", "medical", "medicine"),
+    "science": ("science", "space", "research"),
+    "business": ("business", "startups", "startup", "economy"),
+    "environment": ("environment", "climate"),
+    "education": ("education", "school", "learning"),
+    "marketing": ("marketing", "seo", "ads", "advertising"),
+    "travel": ("travel", "tourism", "flights"),
+    "automotive": ("cars", "car", "automotive", "ev", "evs"),
+}
+WINDOWS = (("today", "24h"), ("tonight", "24h"), ("right now", "24h"), ("last 24", "24h"), ("24h", "24h"),
+           ("this week", "7d"), ("past week", "7d"), ("last week", "7d"), ("week", "7d"),
+           ("this month", "30d"), ("past month", "30d"), ("last month", "30d"), ("month", "30d"),
+           ("quarter", "90d"), ("this year", "12m"), ("past year", "12m"), ("year", "12m"))
+RANGE_DAYS = {"24h": 1, "7d": 7, "30d": 30, "90d": 90, "12m": 365}
+
+
+def parse(message: str) -> Dict:
+    m = message.lower()
+    words = set(re.findall(r"[a-z0-9']+", m))
+    category = None
+    for slug, label in CATEGORIES.items():
+        if slug in m or label.lower() in m:
+            category = slug
+            break
+    if not category:
+        for slug, syns in SYNONYMS.items():
+            if any((s in words) if " " not in s else (s in m) for s in syns):
+                category = slug
+                break
+    range_ = next((r for k, r in WINDOWS if k in m), "7d")
+    if any(w in m for w in ("declin", "fall", "drop", "losing", "cooling", "dying")):
+        kind = "declining"
+    elif any(w in m for w in ("rising", "growing", "breakout", "exploding", "fastest", "surging", "emerging")):
+        kind = "rising"
+    else:
+        kind = "trending"
+    return {"category": category, "range": range_, "kind": kind,
+            "want_news": any(w in words for w in ("news", "headlines", "stories", "article", "articles")),
+            "want_social": any(w in words for w in ("social", "reddit", "hn", "hackernews", "mastodon", "bluesky", "dev", "discussed", "discussion", "community")),
+            "want_questions": "questions" in words or "people ask" in m or "asking" in words}
+
+
+def retrieve(db: Session, q: Dict, now: Optional[datetime] = None) -> Dict[str, list]:
+    now = now or datetime.utcnow()
+    since = now - timedelta(days=RANGE_DAYS[q["range"]])
+    topics = tq.ranked_topics(db, q["range"], None, q["category"], q["kind"], 8, now)
+    news = news_svc.list_news(db, category=q["category"], start=since, sort="trending", limit=5)
+    sq = db.query(SignalRow).filter(SignalRow.provider.in_(SOCIAL), SignalRow.captured_at >= since)
+    if q["category"]:
+        sq = sq.filter(SignalRow.category == q["category"])
+    social = [r for r in sq.order_by(SignalRow.captured_at.desc(), SignalRow.value.desc()).limit(60).all() if r.metric_name != "rank"]
+    seen, uniq = set(), []
+    for r in sorted(social, key=lambda r: -(r.value or 0)):
+        if r.keyword not in seen:
+            seen.add(r.keyword)
+            uniq.append(r)
+    questions = []
+    if q["want_questions"]:
+        questions = db.query(QuestionRow).order_by(QuestionRow.captured_at.desc()).limit(8).all()
+    return {"topics": topics, "news": news, "social": uniq[:6], "questions": questions}
+
+
+def _pct(v: Optional[float]) -> str:
+    return "n/a" if v is None else f"{v:+g}%"
+
+
+def build(q: Dict, rows: Dict[str, list]) -> tuple:
+    """Returns (evidence, items, deterministic_text). items are the cited structured rows."""
+    ev, items = Evidence(range=q["range"]), []
+    lines = []
+    for t in rows["topics"]:
+        tag = f"T{t['rank']}"
+        txt = (f"Topic #{t['rank']}: {t['topic']} (derived score {t['score']}, growth {_pct(t['growth_pct'])}, "
+               f"sources: {', '.join(t['providers'])})")
+        ev.facts.append(Fact(tag, txt, "signal", t["rank"], None))
+        items.append({"tag": tag, "type": "topic", "title": t["topic"], "metric_type": "derived",
+                      "score": t["score"], "growth_pct": t["growth_pct"], "providers": t["providers"], "url": None})
+    for n in rows["news"]:
+        tag = f"A{n['id']}"
+        ev.facts.append(Fact(tag, f"News: \"{n['title']}\" by {n['source'] or 'unknown publisher'}", "article", n["id"], n["url"]))
+        items.append({"tag": tag, "type": "news", "title": n["title"], "source": n["source"], "url": n["url"]})
+    for r in rows["social"]:
+        tag = f"S{r.id}"
+        ev.facts.append(Fact(tag, f"{r.provider}: \"{r.keyword}\" ({r.metric_name} {int(r.value or 0)}, {r.metric_type})", "signal", r.id, r.source_url))
+        items.append({"tag": tag, "type": "social", "title": r.keyword, "platform": r.provider, "metric": r.metric_name,
+                      "value": r.value, "metric_type": r.metric_type, "url": r.source_url})
+    for r in rows["questions"]:
+        tag = f"Q{r.id}"
+        ev.facts.append(Fact(tag, f"Question people ask: \"{r.text}\"", "question", r.id, r.source_url))
+        items.append({"tag": tag, "type": "question", "title": r.text, "url": r.source_url})
+
+    scope = f"{CATEGORIES[q['category']] if q['category'] else 'all categories'}, last {q['range']}"
+    if rows["topics"]:
+        head = {"trending": "Top trending topics", "rising": "Fastest rising topics", "declining": "Fastest declining topics"}[q["kind"]]
+        lines.append(f"{head} ({scope}): " + "; ".join(
+            f"{t['topic']} (growth {_pct(t['growth_pct'])})" if t["growth_pct"] is not None else t["topic"] for t in rows["topics"][:5]) + ".")
+    if rows["news"]:
+        lines.append("Top news: " + "; ".join(f"{n['title']} ({n['source']})" if n["source"] else n["title"] for n in rows["news"][:3]) + ".")
+    if rows["social"]:
+        lines.append("Community: " + "; ".join(f"{r.keyword} ({r.provider})" for r in rows["social"][:3]) + ".")
+    if rows["questions"]:
+        lines.append("People ask: " + "; ".join(r.text for r in rows["questions"][:3]) + ".")
+    return ev, items, " ".join(lines)
+
+
+async def ask(db: Session, message: str, client: Optional[OllamaClient] = None, now: Optional[datetime] = None) -> dict:
+    q = parse(message)
+    rows = retrieve(db, q, now)
+    ev, items, det = build(q, rows)
+    base = {"interpreted": {"category": q["category"], "range": q["range"], "kind": q["kind"]}}
+    if ev.empty:
+        return {**base, "answer": REFUSAL, "has_data": False, "items": [], "sources": [], "llm_status": "not_called"}
+    res = await grounded_text(
+        ev, f"Answer the user's question in at most 4 sentences using only the evidence. Cite tags like [T1]. "
+            f"Copy numbers exactly. Growth and scores are derived values, say so. Question: {message[:500]}\n"
+            "If the evidence does not answer part of it, say you have no data for that part.", client, det)
+    return {**base, "answer": res["text"], "has_data": True, "items": items, "sources": res["sources"],
+            "llm_status": res["llm_status"], "deterministic_answer": det,
+            "basis": "stored rows only; scores and growth are derived, not search volumes"}

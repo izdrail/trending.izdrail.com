@@ -7,6 +7,7 @@ const route = useRoute();
 
 const NAV = [
   { name: 'dashboard', label: 'Dashboard', icon: 'M3 12l9-9 9 9M5 10v10h14V10' },
+  { name: 'ask', label: 'Ask AI', icon: 'M8 10h8M8 14h5M21 12a9 9 0 11-4.2-7.6L21 3v6' },
   { name: 'compare', label: 'Compare', icon: 'M3 17l6-6 4 4 8-8M15 7h6v6' },
 ];
 </script>

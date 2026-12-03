@@ -20,7 +20,7 @@ from app.services.scoring import growth_pct, mean, zscore
 from app.services.topics import normalize_keyword
 
 RANGE_DAYS = {"24h": 1, "7d": 7, "30d": 30, "90d": 90, "12m": 365}
-TAG_RE = re.compile(r"\[([SAQV]\d+)\]")
+TAG_RE = re.compile(r"\[([SAQVT]\d+)\]")
 NUM_RE = re.compile(r"\d[\d,]*(?:\.\d+)?%?")
 
 

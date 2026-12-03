@@ -4,7 +4,7 @@
 import { api, qs } from './client';
 import type {
   Envelope, TrendingItem, Article, Question, SocialItem, KeywordDetail,
-  Series, CompareSeries, AiDiscoveryItem,
+  Series, CompareSeries, AiDiscoveryItem, AskResult,
 } from './types';
 import {
   FIX_TRENDING, FIX_RISING, FIX_DECLINING, FIX_NEWS, FIX_QUESTIONS, FIX_SOCIAL,
@@ -50,6 +50,13 @@ export const data = {
   aiDiscovery(): Promise<Envelope<AiDiscoveryItem[]>> {
     if (DATA_MODE === 'fixtures') return Promise.resolve(FIX_AI_DISCOVERY);
     return api.get('/api/v2/ai/discovery');
+  },
+  ask(message: string): Promise<Envelope<AskResult>> {
+    if (DATA_MODE === 'fixtures') {
+      return Promise.resolve({ ...FIX_QUESTIONS, data: { answer: 'Fixture mode: no AI.', has_data: false, items: [], llm_status: 'fixtures',
+        interpreted: { category: null, range: '7d', kind: 'trending' } } } as unknown as Envelope<AskResult>);
+    }
+    return api.post('/api/v2/ai/ask', { message });
   },
   keyword(kw: string, p: ListParams): Promise<Envelope<KeywordDetail>> {
     if (DATA_MODE === 'fixtures') return Promise.resolve({ ...FIX_KEYWORD, data: { ...FIX_KEYWORD.data, topic: kw } });

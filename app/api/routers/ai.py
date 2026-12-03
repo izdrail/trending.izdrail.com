@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.ai import analysis, chat, content, discovery
+from app.ai import analysis, ask as ask_mod, chat, content, discovery
 from app.ai.generate import cache_get, cache_put
 from app.db.session import get_db
 
@@ -56,6 +56,15 @@ async def content_ideas(body: ContentIn, db: Session = Depends(get_db)):
     except ValueError as e:
         raise HTTPException(422, str(e))
     return _env(data, db)
+
+
+class AskIn(BaseModel):
+    message: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/ask")
+async def ask_endpoint(body: AskIn, db: Session = Depends(get_db)):
+    return _env(await ask_mod.ask(db, body.message), db)
 
 
 @router.post("/chat")

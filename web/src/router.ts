@@ -5,6 +5,7 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'dashboard', component: () => import('./views/DashboardView.vue') },
     { path: '/keyword/:kw', name: 'keyword', component: () => import('./views/KeywordView.vue') },
+    { path: '/ask', name: 'ask', component: () => import('./views/AskView.vue') },
     { path: '/compare', name: 'compare', component: () => import('./views/CompareView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

@@ -1,0 +1,71 @@
+import asyncio
+from datetime import datetime, timedelta
+
+from fastapi.testclient import TestClient
+
+from app.ai import ask
+from app.ai.client import AIUnavailable
+from app.db.repository import save_result
+from app.factory import create_app
+from app.providers.dto import CollectionResult, MetricType, Signal
+from app.services.rollup import rollup_recent
+
+
+def test_parse_category_window_kind():
+    q = ask.parse("What is trending in gaming today?")
+    assert (q["category"], q["range"], q["kind"]) == ("gaming", "24h", "trending")
+    q = ask.parse("which AI topics are falling this month")
+    assert (q["category"], q["range"], q["kind"]) == ("ai", "30d", "declining")
+    assert ask.parse("what is rising")["range"] == "7d"
+
+
+class Down:
+    model = "x"
+
+    async def chat(self, *a, **k):
+        raise AIUnavailable("down")
+
+
+def seed(db):
+    now = datetime.utcnow()
+    sigs = [Signal(provider="hackernews", keyword="Zig 1.0 released", metric_name="score", metric_type=MetricType.MEASURED,
+                   value=100 + d * 40, captured_at=now - timedelta(days=d), category="gaming") for d in range(6)]
+    save_result(db, CollectionResult(signals=sigs))
+    rollup_recent(db, now)
+
+
+def test_ask_empty_refuses_without_calling_model(db):
+    class Boom:
+        async def chat(self, *a, **k):
+            raise AssertionError("model must not be called with no rows")
+
+    r = asyncio.run(ask.ask(db, "what is trending in gaming today", Boom()))
+    assert r["has_data"] is False and r["items"] == [] and r["llm_status"] == "not_called"
+
+
+def test_ask_deterministic_fallback_when_ai_down_uses_only_rows(db):
+    seed(db)
+    r = asyncio.run(ask.ask(db, "what is trending in gaming this week", Down()))
+    assert r["has_data"] and r["llm_status"].startswith("unavailable")
+    assert "Zig 1.0 released" in r["answer"] and r["answer"] == r["deterministic_answer"]
+    assert any(i["title"] == "Zig 1.0 released" and i["type"] == "social" for i in r["items"])
+    assert r["interpreted"] == {"category": "gaming", "range": "7d", "kind": "trending"}
+
+
+def test_ask_rejects_invented_numbers(db):
+    seed(db)
+
+    class Liar:
+        model = "x"
+
+        async def chat(self, *a, **k):
+            return "Zig is up 98765% [T1]"
+
+    r = asyncio.run(ask.ask(db, "what is trending in gaming this week", Liar()))
+    assert "98765" not in r["answer"] and r["llm_status"].startswith("rejected")
+
+
+def test_ask_endpoint_validates():
+    c = TestClient(create_app())
+    assert c.post("/api/v2/ai/ask", json={"message": ""}).status_code == 422
+    assert c.post("/api/v2/ai/ask", json={"message": "x" * 501}).status_code == 422
