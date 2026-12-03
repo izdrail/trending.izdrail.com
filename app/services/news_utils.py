@@ -68,10 +68,15 @@ def cluster_titles(titles: List[str], threshold: float = 0.6) -> List[int]:
             i = parent[i]
         return i
 
+    # Jaccard > 0 needs a shared token, so only compare against earlier titles that share one (same result, far fewer pairs).
+    by_token: Dict[str, List[int]] = {}
     for i in range(len(titles)):
-        for j in range(i):
+        cands = sorted({j for t in toks[i] for j in by_token.get(t, ())}) if threshold > 0 else range(i)
+        for j in cands:
             if similar(toks[i], toks[j], threshold):
                 parent[find(i)] = find(j)
+        for t in toks[i]:
+            by_token.setdefault(t, []).append(i)
     roots: Dict[int, int] = {}
     return [roots.setdefault(find(i), len(roots)) for i in range(len(titles))]
 

@@ -24,3 +24,23 @@ def test_compare_dedupes_keywords_case_insensitively(db):
     from app.services import trends_query as tq
     out = tq.compare(db, ["Zig", "zig", "Rust"], "30d")
     assert out["missing"] == ["Zig", "Rust"]
+
+
+def test_cluster_titles_matches_bruteforce():
+    from app.services.news_utils import cluster_titles, tokens, similar
+    titles = ["Nvidia CEO testifies before Senate", "Senate hears Nvidia CEO testify", "Bitcoin plunges", "Bitcoin plunge hits crypto",
+              "Apple reveals top podcasts", "", "Nvidia CEO testifies before Senate banking committee"]
+    toks = [tokens(t) for t in titles]
+    parent = list(range(len(titles)))
+
+    def find(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+    for i in range(len(titles)):
+        for j in range(i):
+            if similar(toks[i], toks[j], 0.6):
+                parent[find(i)] = find(j)
+    roots = {}
+    expected = [roots.setdefault(find(i), len(roots)) for i in range(len(titles))]
+    assert cluster_titles(titles, 0.6) == expected
