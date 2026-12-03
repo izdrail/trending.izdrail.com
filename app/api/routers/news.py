@@ -1,0 +1,53 @@
+"""News endpoints (lane B). Read stored rows only; collection happens in providers."""
+from datetime import date
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from app.core.categories import CATEGORIES
+from app.db.session import get_db
+from app.services import news as svc
+
+router = APIRouter(prefix="/api/v2", tags=["news"])
+RANGE = Query("7d", pattern="^(24h|7d|30d|90d|12m)$")
+
+
+def _check_category(category: Optional[str]):
+    if category and category not in CATEGORIES:
+        raise HTTPException(status_code=422, detail=f"Unknown category '{category}'")
+
+
+@router.get("/news")
+def get_news(q: Optional[str] = None, category: Optional[str] = None, geo: Optional[str] = Query(None, min_length=2, max_length=2),
+             lang: Optional[str] = Query(None, min_length=2, max_length=5), range: str = RANGE,
+             date_from: Optional[date] = Query(None, alias="from"), date_to: Optional[date] = Query(None, alias="to"),
+             sort: str = Query("latest", pattern="^(latest|trending)$"), limit: int = Query(20, ge=1, le=100),
+             db: Session = Depends(get_db)):
+    _check_category(category)
+    start, end = svc.resolve_window(range, date_from, date_to)
+    items = svc.list_news(db, q, category, geo, lang, start, end, sort, limit)
+    return svc.envelope(db, items, geo, range, category, q=q, sort=sort, count=len(items))
+
+
+@router.get("/news/volume")
+def get_news_volume(q: str = Query(..., min_length=1), range: str = RANGE, db: Session = Depends(get_db)):
+    start, _ = svc.resolve_window(range, None, None)
+    return svc.envelope(db, {"keyword": q, "series": svc.news_volume(db, q, start)}, None, range, None, providers=("gdelt", "google_news"))
+
+
+@router.get("/news/{article_id}/related")
+def get_related(article_id: int, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+    res = svc.related_stories(db, article_id, limit)
+    if res is None:
+        raise HTTPException(status_code=404, detail="Article not found")
+    return svc.envelope(db, res)
+
+
+@router.get("/news/topics/categories")
+def news_categories(db: Session = Depends(get_db)):
+    from sqlalchemy import func
+    from app.db.models import ArticleRow
+    counts = dict(db.query(ArticleRow.category, func.count(ArticleRow.id)).filter(ArticleRow.category.isnot(None))
+                  .group_by(ArticleRow.category).all())
+    return svc.envelope(db, [{"slug": s, "label": l, "articles": counts.get(s, 0)} for s, l in CATEGORIES.items()])
