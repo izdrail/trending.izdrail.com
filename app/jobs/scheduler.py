@@ -33,6 +33,7 @@ class Scheduler:
         self._geos = geos or [g for g in self._env.get("COLLECT_GEOS", "US,GB").split(",") if g]
         self._task: Optional[asyncio.Task] = None
         self._stop = asyncio.Event()
+        self._last_prune: Optional[datetime] = None
 
     # ---- state helpers -------------------------------------------------
     def _recent_runs(self, db: Session, name: str, limit: int = 12) -> List[ProviderRun]:
@@ -120,7 +121,20 @@ class Scheduler:
         await asyncio.gather(*(self.run_provider(n) for n in due))
         if due:
             self.maintenance(now)
+        if self._last_prune is None or now - self._last_prune >= timedelta(hours=12):
+            self._last_prune = now
+            self.prune(now)
         return due
+
+    def prune(self, now: Optional[datetime] = None) -> None:
+        from app.services.retention import prune
+        db = self._session_factory()
+        try:
+            prune(db, now)
+        except Exception:
+            logger.exception("retention failed")
+        finally:
+            db.close()
 
     def maintenance(self, now: Optional[datetime] = None) -> None:
         """Roll signals into hour/day snapshots after new data arrived (idempotent)."""

@@ -12,6 +12,9 @@ class Settings:
     RATE_LIMIT_REQUESTS = int(os.getenv("RATE_LIMIT_REQUESTS", 30))  # Max requests per period
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
     DATA_DIR = os.getenv("DATA_DIR", "./data")
+    RETENTION_SIGNALS_DAYS = int(os.getenv("RETENTION_SIGNALS_DAYS", 120))      # raw signals (day snapshots are kept)
+    RETENTION_HOUR_SNAPSHOTS_DAYS = int(os.getenv("RETENTION_HOUR_SNAPSHOTS_DAYS", 14))
+    RETENTION_RUNS_DAYS = int(os.getenv("RETENTION_RUNS_DAYS", 30))
     SCHEDULER_ENABLED = os.getenv("SCHEDULER_ENABLED", "true").lower() in ("1", "true", "yes")
     SCHEDULER_TICK_SECONDS = int(os.getenv("SCHEDULER_TICK_SECONDS", 30))
     HTTP_USER_AGENT = os.getenv(
