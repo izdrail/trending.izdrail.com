@@ -45,3 +45,8 @@ def test_categories_static_list():
     with TestClient(create_app(start_scheduler=False)) as c:
         r = c.get("/api/v1/categories")
         assert r.status_code == 200 and len(r.json()) > 10
+
+
+def test_healthz():
+    with TestClient(create_app(start_scheduler=False)) as c:
+        assert c.get("/healthz").json() == {"ok": True}

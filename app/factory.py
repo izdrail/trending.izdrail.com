@@ -38,6 +38,10 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
     Path("static").mkdir(exist_ok=True)
     app.mount("/static", StaticFiles(directory="static"), name="static")
     register_middleware(app)
+    @app.get("/healthz", include_in_schema=False)
+    def healthz():
+        return {"ok": True}
+
     for r in (system, trends, trending, meta, exports, comparisons, admin, providers, v2):
         app.include_router(r.router)
     return app

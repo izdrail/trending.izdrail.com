@@ -1,3 +1,4 @@
+# Local development only. Production is built from the Dockerfile on Coolify.
 services:
   trending.izdrail.com:
     build:
@@ -6,7 +7,11 @@ services:
     image: izdrail/trending.izdrail.com:latest
     restart: always
     ports:
-      - "1099:1099" # Backend service port
+      - "1099:1099"
+    environment:
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-}
     volumes:
-      - ./static:/app/static
-      - ./main.py:/app/main.py
+      - trending-data:/data
+
+volumes:
+  trending-data:

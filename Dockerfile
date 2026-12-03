@@ -1,64 +1,31 @@
-# ------------------------------------------------------------
-# Base image (stable, supports Chromium + JDK + tooling)
-# ------------------------------------------------------------
-FROM ubuntu:22.04
+# ---------- stage 1: frontend (web/ is owned by the frontend lane; skipped while it has no package.json)
+FROM node:22-slim AS web
+WORKDIR /web
+COPY web/ ./
+RUN if [ -f package.json ]; then npm ci && npm run build; else mkdir -p dist; fi
 
-ENV DEBIAN_FRONTEND=noninteractive
-
-# ------------------------------------------------------------
-# System dependencies
-# ------------------------------------------------------------
-RUN apt update && apt install -y \
-    curl \
-    wget \
-    git \
-    build-essential \
-    software-properties-common \
-    mlocate \
-    net-tools \
-    ffmpeg \
-    chromium-browser \
-    openjdk-17-jdk \
-    maven \
-    && apt-get clean && rm -rf /var/lib/apt/lists/*
-
-# ------------------------------------------------------------
-# Install Python 3.11
-# ------------------------------------------------------------
-RUN add-apt-repository ppa:deadsnakes/ppa -y && \
-    apt update && apt install -y python3.11 python3.11-venv python3.11-distutils && \
-    ln -s /usr/bin/python3.11 /usr/bin/python
-
-# ------------------------------------------------------------
-# Install Node.js + npm (LTS)
-# ------------------------------------------------------------
-RUN curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - && \
-    apt install -y nodejs && \
-    npm install -g npm
-
-# ------------------------------------------------------------
-# Workdir + virtual environment
-# ------------------------------------------------------------
+# ---------- stage 2: API
+FROM python:3.11-slim AS app
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DATA_DIR=/data \
+    DATABASE_URL=sqlite:////data/trends.db
 WORKDIR /app
-RUN python -m venv /app/venv
-ENV PATH="/app/venv/bin:$PATH"
 
-# ------------------------------------------------------------
-# Install Python dependencies
-# ------------------------------------------------------------
+COPY requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
-COPY ./requirements.txt /home/trending/requirements.txt
-RUN pip3 install --no-cache-dir --upgrade -r /home/trending/requirements.txt \
-    && pip3 install trendspy justext text2emotion pymupdf4llm python-multipart sqlalchemy spacy spacy-llm yake fastapi_versioning tls_client uvicorn gnews \
-    && python3 -m nltk.downloader -d /usr/local/share/nltk_data wordnet punkt stopwords vader_lexicon \
-    && python3 -m spacy download en_core_web_md \
-    && python3 -m textblob.download_corpora
-# ------------------------------------------------------------
-# Copy application code
-# ------------------------------------------------------------
-COPY . .
+COPY main.py ./
+COPY app ./app
+COPY static ./static
+COPY --from=web /web/dist ./web/dist
 
-# ------------------------------------------------------------
-# Run command
-# ------------------------------------------------------------
-CMD ["python", "main.py"]
+# History lives on the /data volume (Coolify persistent storage) and survives redeploys.
+RUN mkdir -p /data
+VOLUME ["/data"]
+
+EXPOSE 1099
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:1099/healthz', timeout=4).status == 200 else 1)"
+
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "1099"]
