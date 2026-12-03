@@ -32,8 +32,16 @@ async def trending_now_v1(
         request_cache[cache_key_str] = (current_time, result)
         return result
     except Exception as e:
-        logger.exception("trending_now_v1 failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("trending_now_v1 failed, falling back to the RSS feed")
+        try:
+            data = tr.trending_now_by_rss(geo=geo)
+            result = [vars(item) if hasattr(item, "__dict__") else str(item) for item in data]
+            request_cache[cache_key_str] = (current_time, result)
+            return JSONResponse(content=json.loads(json.dumps(result, default=str)),
+                                headers={"X-Data-Source": "google-trends-rss-fallback"})
+        except Exception:
+            logger.exception("trending_now RSS fallback failed")
+            raise HTTPException(status_code=503, detail=f"Google Trends is throttling this server: {e}")
 
 @router.get("/api/v1/trending_now_by_rss")
 @version(1)
