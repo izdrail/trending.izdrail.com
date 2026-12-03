@@ -10,7 +10,7 @@
 | producthunt | Atom feed | launches (measured, count of 1) | 3h | Feed has no votes, so no popularity score is claimed. |
 | mastodon | mastodon.social `/api/v1/trends/tags` | uses/day (measured) | 2h | Instance-wide, not network-wide. |
 | bluesky | public AppView `getTrendingTopics` | rank (measured, lower is better) | 2h | No volume published. |
-| reddit | RSS only (r/popular + 5 subs) | rank (measured, lower is better) | 2h | Link + title + subreddit only. RSS has no score, so we store position, never post content. Reddit returns 429 to some datacenter IPs; the provider keeps partial data and the scheduler backs off. |
+| reddit | App-only OAuth listing (oauth.reddit.com) when `REDDIT_CLIENT_ID` + `REDDIT_CLIENT_SECRET` are set, else unauthenticated JSON then RSS (r/popular + 5 subs) | rank (measured, lower is better) | 2h | Link + title + subreddit only. RSS has no score, so we store position, never post content. Reddit returns 429 to some datacenter IPs; the provider keeps partial data and the scheduler backs off. |
 | autocomplete | Google + YouTube suggest with question prefixes | questions | 12h | Needs tracked keywords (`ctx.keywords`) or an on-demand `search()`. |
 | youtube | YouTube Data API v3 `videos.list chart=mostPopular` | views, likes | 6h | Needs `YOUTUBE_API_KEY`; status `unavailable` until set. 1 quota unit per call. |
 | youtube_rss | Channel Atom feeds | videos (no stats) | 6h | Set `YOUTUBE_CHANNEL_IDS=UC...,UC...`. Keyless fallback. |

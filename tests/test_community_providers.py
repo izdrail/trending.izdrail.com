@@ -233,3 +233,22 @@ def test_wikipedia_category_from_short_description_and_failure_is_harmless():
 
     r2 = run(get_provider("wikipedia").collect(ctx(broken)))
     assert [s.keyword for s in r2.signals] == ["Elon Musk"] and r2.signals[0].category is None
+
+
+def test_reddit_uses_app_only_oauth_when_credentials_set():
+    import app.providers.impl.reddit as rd
+    rd._TOKEN.update(value=None, exp=0.0)
+    seen = []
+
+    def h(req):
+        seen.append((req.method, str(req.url.host), req.headers.get("authorization", "")[:6]))
+        if req.url.host == "www.reddit.com":
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        return httpx.Response(200, json=REDDIT_JSON)
+
+    c = ctx(h, env={"REDDIT_CLIENT_ID": "id", "REDDIT_CLIENT_SECRET": "sec"})
+    r = run(get_provider("reddit").collect(c))
+    assert r.signals and r.signals[0].metric_name == "score"
+    assert seen[0] == ("POST", "www.reddit.com", "Basic ") and ("GET", "oauth.reddit.com", "Bearer") in seen
+    assert all(h_ != "old.reddit.com" for _, h_, _ in seen)
+    rd._TOKEN.update(value=None, exp=0.0)
