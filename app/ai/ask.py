@@ -154,14 +154,19 @@ def _pct(v: Optional[float]) -> str:
     return "n/a" if v is None else f"{v:+g}%"
 
 
+def _ordinal(n: int) -> str:
+    return {1: "top", 2: "second", 3: "third"}.get(n, "a leading")
+
+
 def build(q: Dict, rows: Dict[str, list]) -> tuple:
     """Returns (evidence, items, deterministic_text). items are the cited structured rows."""
     ev, items = Evidence(range=q["range"]), []
     lines = []
     for t in rows["topics"]:
         tag = f"T{t['rank']}"
-        txt = (f"Topic: {t['topic']} (derived score {t['score']}, growth {_pct(t['growth_pct'])}, "
-               f"sources: {', '.join(t['providers'])})")
+        g = t["growth_pct"]
+        mood = "" if g is None else (", rising very fast" if g >= 100 else ", gaining attention" if g > 0 else ", losing attention")
+        txt = f"Topic: {t['topic']} (ranked {_ordinal(t['rank'])} by attention, seen on {', '.join(t['providers'])}{mood})"
         ev.facts.append(Fact(tag, txt, "signal", t["rank"], None))
         items.append({"tag": tag, "type": "topic", "title": t["topic"], "metric_type": "derived",
                       "score": t["score"], "growth_pct": t["growth_pct"], "providers": t["providers"], "url": None})
@@ -215,8 +220,10 @@ async def ask(db: Session, message: str, client: Optional[OllamaClient] = None, 
         return {**base, "answer": REFUSAL, "has_data": False, "items": [], "sources": [], "llm_status": "not_called"}
     res = await grounded_text(
         ev, f"Answer the user's question in at most 4 sentences using only the evidence. Name items by title, never by tag or id. "
-            f"Copy numbers exactly. Growth and scores are derived values, say so. Question: {message[:500]}\n"
-            "If the evidence does not answer part of it, say you have no data for that part.", client, det,
+            f"Write in plain, friendly language for a general reader; do not mention scores, rankings numbers or percentages. "
+            f"Question: {message[:500]}\n"
+            "Answer with what the evidence has. Do not mention missing data, unavailable figures or what you cannot say, "
+            "unless the evidence has nothing at all about the question.", client, det,
         model=ai_settings.ask_model, inline_tags=False)
     return {**base, "answer": res["text"], "has_data": True, "items": items, "sources": res["sources"],
             "llm_status": res["llm_status"], "deterministic_answer": det,
