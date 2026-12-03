@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from app.providers.base import Capabilities, CollectContext, Provider
 from app.providers.dto import CollectionResult, MetricType, Signal
-from app.providers.http import HttpError
+from app.providers.http import HttpClient, HttpError
+from app.providers.proxy import proxy_for
 from app.providers.impl._util import parse_atom, utcnow_hour
 from app.providers.registry import register
 
@@ -49,6 +50,16 @@ class RedditProvider(Provider):
                 for rank, e in enumerate(parse_atom(xml)[:25], start=1) if e["title"]]
 
     async def collect(self, ctx: CollectContext) -> CollectionResult:
+        proxy = proxy_for(self.name, ctx.env)
+        if not proxy:
+            return await self._collect(ctx)
+        own = HttpClient(proxy=proxy)  # only this provider's traffic goes through the proxy
+        try:
+            return await self._collect(CollectContext(http=own, geos=ctx.geos, keywords=ctx.keywords, env=ctx.env))
+        finally:
+            await own.aclose()
+
+    async def _collect(self, ctx: CollectContext) -> CollectionResult:
         now = utcnow_hour()
         signals, errors = [], []
         blocked = False

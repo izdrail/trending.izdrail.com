@@ -30,6 +30,7 @@ class HttpClient:
         min_interval_by_host: Optional[Dict[str, float]] = None,
         transport: Optional[httpx.AsyncBaseTransport] = None,
         sleep=asyncio.sleep,
+        proxy: Optional[str] = None,
     ):
         self.user_agent = user_agent or settings.HTTP_USER_AGENT
         self.retries = retries
@@ -43,6 +44,7 @@ class HttpClient:
             headers={"User-Agent": self.user_agent},
             follow_redirects=True,
             transport=transport,
+            **({"proxy": proxy} if proxy else {}),
         )
 
     async def aclose(self) -> None:

@@ -12,6 +12,7 @@ from typing import Any, Callable, List, Optional
 
 from app.providers.base import Capabilities, CollectContext, Provider
 from app.providers.dto import Article, CollectionResult, MetricType, Signal
+from app.providers.proxy import proxy_for
 from app.providers.registry import register
 from app.services.news_utils import parse_trends_rss
 
@@ -64,9 +65,9 @@ class GoogleTrendsProvider(Provider):
         return out
 
 
-def _default_client():
+def _default_client(proxy=None):
     from trendspy import Trends
-    t = Trends(request_delay=4.0)
+    t = Trends(request_delay=4.0, proxy=proxy)
     try:  # look like a normal visit to the Trends site
         t.session.headers.update({"Referer": "https://trends.google.com/trends/explore", "Accept-Language": "en-US,en;q=0.9"})
     except Exception:
@@ -88,8 +89,8 @@ class GoogleTrendsInterestProvider(Provider):
     max_keywords_per_run = 3
     client_factory: Callable[[], Any] = staticmethod(_default_client)
 
-    def _fetch(self, keyword: str, geo: str, timeframe: str) -> CollectionResult:
-        tr = self.client_factory()
+    def _fetch(self, keyword: str, geo: str, timeframe: str, proxy: Optional[str] = None) -> CollectionResult:
+        tr = self.client_factory(proxy=proxy) if proxy else self.client_factory()
         res = CollectionResult()
         df = tr.interest_over_time([keyword], geo=geo or "", timeframe=timeframe)
         series = _col(df, keyword)
@@ -114,11 +115,11 @@ class GoogleTrendsInterestProvider(Provider):
                                           value=val, captured_at=now, geo=geo or None, extra={"parent": keyword}))
         return res
 
-    async def _lookup(self, keyword: str, geo: Optional[str], timeframe: str) -> CollectionResult:
-        return await asyncio.to_thread(self._fetch, keyword, geo or "", timeframe)
+    async def _lookup(self, keyword: str, geo: Optional[str], timeframe: str, proxy: Optional[str] = None) -> CollectionResult:
+        return await asyncio.to_thread(self._fetch, keyword, geo or "", timeframe, proxy)
 
     async def search(self, ctx: CollectContext, keyword: str, geo: Optional[str] = None) -> CollectionResult:
-        return await self._lookup(keyword, geo, "today 1-m")
+        return await self._lookup(keyword, geo, "today 1-m", proxy_for(self.name, ctx.env))
 
     async def collect(self, ctx: CollectContext) -> CollectionResult:
         if not ctx.keywords:
@@ -128,7 +129,7 @@ class GoogleTrendsInterestProvider(Provider):
             for geo in (ctx.geos[:1] or [None]):
                 n += 1
                 try:
-                    part = await self._lookup(kw, geo, "today 1-m")
+                    part = await self._lookup(kw, geo, "today 1-m", proxy_for(self.name, ctx.env))
                 except Exception as e:
                     errors.append(f"{kw}: {e}")
                     if "quota" in str(e).lower() or "429" in str(e):
