@@ -210,3 +210,26 @@ def test_youtube_batch_dedupes_same_video_across_geos_and_searches_tracked_keywo
     seen.clear()
     run(get_provider("youtube").collect(c))
     assert "/youtube/v3/search" not in seen
+
+
+def test_wikipedia_category_from_short_description_and_failure_is_harmless():
+    def h(req):
+        if "api.php" in str(req.url):
+            return httpx.Response(200, json={"query": {
+                "normalized": [{"from": "Michael_Caine", "to": "Michael Caine"}],
+                "pages": {"1": {"title": "Michael Caine", "description": "English actor (1933-2026)"},
+                          "2": {"title": "Friday", "description": "Day of the week"}}}})
+        return httpx.Response(200, json={"items": [{"articles": [
+            {"article": "Michael_Caine", "views": 900, "rank": 1}, {"article": "Friday", "views": 800, "rank": 2}]}]})
+
+    r = run(get_provider("wikipedia").collect(ctx(h)))
+    cats = {s.keyword: s.category for s in r.signals}
+    assert cats == {"Michael Caine": "entertainment", "Friday": None}
+
+    def broken(req):
+        if "api.php" in str(req.url):
+            return httpx.Response(500)
+        return httpx.Response(200, json={"items": [{"articles": [{"article": "Elon_Musk", "views": 5, "rank": 1}]}]})
+
+    r2 = run(get_provider("wikipedia").collect(ctx(broken)))
+    assert [s.keyword for s in r2.signals] == ["Elon Musk"] and r2.signals[0].category is None

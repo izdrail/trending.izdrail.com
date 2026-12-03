@@ -26,6 +26,7 @@ class WikipediaProvider(Provider):
         data = await ctx.http.get_json(url)
         articles = data["items"][0]["articles"]
         signals = []
+        cats = await self._categories(ctx, [a.get("article", "") for a in articles[:70]])
         for a in articles:
             title = a.get("article", "")
             if title.startswith(SKIP_PREFIXES):
@@ -33,12 +34,39 @@ class WikipediaProvider(Provider):
             signals.append(Signal(
                 provider=self.name, keyword=title.replace("_", " "), metric_name="pageviews",
                 metric_type=MetricType.MEASURED, value=float(a["views"]), captured_at=day, geo=None,
+                category=cats.get(title),
                 source_url=f"https://en.wikipedia.org/wiki/{quote(title)}",
                 extra={"rank": a.get("rank"), "project": "en.wikipedia", "granularity": "daily"},
             ))
             if len(signals) >= 50:
                 break
         return CollectionResult(signals=signals)
+
+    async def _categories(self, ctx: CollectContext, titles: list) -> dict:
+        """Category from each article's own Wikipedia short description ("English actor", "Indian politician"),
+        matched with the shared whole-word rules. Best effort: any failure just leaves topics uncategorised."""
+        from app.services.categorize import infer_category
+        out: dict = {}
+        titles = [t for t in titles if t and not t.startswith(SKIP_PREFIXES)]
+        for i in range(0, len(titles), 50):
+            batch = titles[i:i + 50]
+            try:
+                data = await ctx.http.get_json("https://en.wikipedia.org/w/api.php", params={
+                    "action": "query", "format": "json", "prop": "description", "redirects": 1, "titles": "|".join(batch)})
+            except Exception:
+                continue
+            q = data.get("query", {})
+            norm = {n["from"]: n["to"] for n in q.get("normalized", [])}
+            redir = {r["from"]: r["to"] for r in q.get("redirects", [])}
+            desc = {p.get("title"): p.get("description") for p in q.get("pages", {}).values()}
+            for t in batch:
+                name = t.replace("_", " ")
+                name = redir.get(norm.get(name, name), norm.get(name, name))
+                d = desc.get(name)
+                cat = infer_category(d) if d else None
+                if cat:
+                    out[t] = cat
+        return out
 
     async def search(self, ctx: CollectContext, keyword: str, geo: Optional[str] = None) -> CollectionResult:
         """Daily pageviews for the article titled like the keyword (last 30 days)."""
