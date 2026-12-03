@@ -57,7 +57,10 @@ export interface SocialItem {
   platform: string;
   title: string;
   url: string | null;
-  score: number | null;
+  score?: number | null;
+  metric?: string;
+  metric_type?: string;
+  value?: number | null;
   keyword?: string | null;
   geo?: string | null;
 }

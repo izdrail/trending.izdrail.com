@@ -92,3 +92,28 @@ def test_categories_endpoint(db):
     with client() as c:
         d = c.get("/api/v2/categories").json()["data"]
         assert len(d) == 16 and {"slug": "ai", "name": "Artificial Intelligence"} in d
+
+
+def test_scores_differ_presence_only_metrics_rank_inverted_and_news_volume_without_q(db):
+    from datetime import datetime
+    from fastapi.testclient import TestClient
+    from app.db.repository import save_result
+    from app.factory import create_app
+    from app.providers.dto import CollectionResult, MetricType, Signal
+    from app.services import trends_query as tq
+    from app.services.rollup import rollup_recent
+    now = datetime.utcnow()
+    sigs = [Signal(provider="producthunt", keyword=f"Launch {i}", metric_name="launches", metric_type=MetricType.MEASURED,
+                   value=1.0, captured_at=now) for i in range(4)]
+    sigs += [Signal(provider="hackernews", keyword="Big story", metric_name="points", metric_type=MetricType.MEASURED, value=2000, captured_at=now),
+             Signal(provider="hackernews", keyword="Small story", metric_name="points", metric_type=MetricType.MEASURED, value=50, captured_at=now),
+             Signal(provider="reddit", keyword="Top post", metric_name="rank", metric_type=MetricType.MEASURED, value=1, captured_at=now),
+             Signal(provider="reddit", keyword="Bottom post", metric_name="rank", metric_type=MetricType.MEASURED, value=25, captured_at=now)]
+    save_result(db, CollectionResult(signals=sigs))
+    rollup_recent(db, now)
+    by = {i["topic"]: i["score"] for i in tq.ranked_topics(db, "7d", None, None, "trending", 50)}
+    assert by["Big story"] > by["Small story"] and by["Top post"] > by["Bottom post"]
+    assert by["Launch 0"] < by["Big story"] and len({by[f"Launch {i}"] for i in range(4)}) == 1
+    c = TestClient(create_app())
+    r = c.get("/api/v2/news/volume?range=7d")
+    assert r.status_code == 200 and "points" in r.json()["data"] and "series" in r.json()["data"]

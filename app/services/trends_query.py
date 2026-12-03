@@ -43,17 +43,32 @@ def _rows(db: Session, w: Window, topic_ids: Optional[List[int]] = None, geo: Op
     return q.all()
 
 
+PRESENCE_VALUE = 0.2   # a metric that never varies (e.g. Product Hunt "launches" = 1) says "present", not "popular"
+
+
 def _normalise(rows: List[Snapshot]) -> Dict[Tuple[int, datetime], List[float]]:
-    """value / max(value of that provider+metric+geo in window) per (topic, bucket). Makes providers comparable."""
+    """Per provider+metric+geo scaled to 0..1 across everything in the window, so providers are comparable.
+    value/peak for ordinary metrics; inverted for rank metrics (1 is best); constant metrics count as presence only."""
     peak: Dict[Tuple[str, str, str], float] = defaultdict(float)
+    low: Dict[Tuple[str, str, str], float] = {}
     for r in rows:
         if r.avg_value is not None:
-            peak[(r.provider, r.metric_name, r.geo)] = max(peak[(r.provider, r.metric_name, r.geo)], r.avg_value)
+            k = (r.provider, r.metric_name, r.geo)
+            peak[k] = max(peak[k], r.avg_value)
+            low[k] = min(low.get(k, r.avg_value), r.avg_value)
     out: Dict[Tuple[int, datetime], List[float]] = defaultdict(list)
     for r in rows:
-        p = peak[(r.provider, r.metric_name, r.geo)]
-        if r.avg_value is not None and p > 0:
-            out[(r.topic_id, r.bucket_start)].append(r.avg_value / p)
+        k = (r.provider, r.metric_name, r.geo)
+        p = peak[k]
+        if r.avg_value is None or p <= 0:
+            continue
+        if low[k] == p:
+            v = PRESENCE_VALUE
+        elif r.metric_name == "rank":
+            v = (p - r.avg_value + 1) / p
+        else:
+            v = r.avg_value / p
+        out[(r.topic_id, r.bucket_start)].append(max(0.0, min(v, 1.0)))
     return out
 
 
@@ -96,7 +111,7 @@ def ranked_topics(db: Session, range_: str = "7d", geo: Optional[str] = None, ca
             "last_seen_at": latest_bucket.isoformat() + "Z", "metric_type": "derived",
         })
     if kind == "trending":
-        items.sort(key=lambda i: (-i["score"], i["topic"]))
+        items.sort(key=lambda i: (-i["score"], -len(i["providers"]), i["topic"]))
     elif kind == "rising":
         items = [i for i in items if i["growth_pct"] is not None and i["growth_pct"] > 0]
         items.sort(key=lambda i: -i["growth_pct"])

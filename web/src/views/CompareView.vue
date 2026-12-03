@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onMounted } from 'vue';
+import { useRoute } from 'vue-router';
 import { data } from '../api';
 import type { Envelope, CompareSeries } from '../api/types';
 import { useFiltersStore } from '../stores/filters';
@@ -7,8 +8,10 @@ import SectionCard from '../components/SectionCard.vue';
 import CompareChart from '../components/charts/CompareChart.vue';
 
 const filters = useFiltersStore();
+const route = useRoute();
 const input = ref('');
-const keywords = ref<string[]>([]);
+const fromUrl = String(route.query.keywords ?? '').split(',').map((k) => k.trim()).filter(Boolean).slice(0, 5);
+const keywords = ref<string[]>(fromUrl);
 const result = ref<Envelope<{ series: CompareSeries[] }> | null>(null);
 const loading = ref(false);
 

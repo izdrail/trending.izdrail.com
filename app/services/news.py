@@ -136,9 +136,16 @@ def related_stories(db: Session, article_id: int, limit: int = 20) -> Optional[d
     return {"article": _item(base, [base] + same), "same_story": f(same), "related": f(related)}
 
 
-def news_volume(db: Session, q: str, start: datetime) -> List[dict]:
+def news_volume(db: Session, q: Optional[str], start: datetime) -> List[dict]:
     """Series for one keyword: GDELT share of global news (measured) and our own stored article count per day
     (derived). Empty list when neither exists; the UI shows an empty state from meta.sources."""
+    if not q:  # overall coverage: stored articles per day, all topics
+        day = func.date(func.coalesce(ArticleRow.published_at, ArticleRow.fetched_at))
+        rows = (db.query(day, func.count(ArticleRow.id))
+                .filter(func.coalesce(ArticleRow.published_at, ArticleRow.fetched_at) >= start)
+                .group_by(day).order_by(day).all())
+        return [{"provider": "stored_articles", "metric_name": "articles_per_day", "metric_type": "derived",
+                 "points": [[f"{d}T00:00:00Z", n] for d, n in rows]}] if rows else []
     norm = normalize_keyword(q)
     series = []
     sig = (db.query(SignalRow).filter(SignalRow.provider == "gdelt", SignalRow.metric_name == "news_volume_pct",

@@ -31,9 +31,12 @@ def get_news(q: Optional[str] = None, category: Optional[str] = None, geo: Optio
 
 
 @router.get("/news/volume")
-def get_news_volume(q: str = Query(..., min_length=1), range: str = RANGE, db: Session = Depends(get_db)):
+def get_news_volume(q: Optional[str] = Query(None, min_length=1), range: str = RANGE, db: Session = Depends(get_db)):
     start, _ = svc.resolve_window(range, None, None)
-    return svc.envelope(db, {"keyword": q, "series": svc.news_volume(db, q, start)}, None, range, None, providers=("gdelt", "google_news"))
+    series = svc.news_volume(db, q, start)
+    stored = next((x["points"] for x in series if x["provider"] == "stored_articles"), [])
+    # "points" = stored article counts per day (derived), the simple shape the dashboard bar chart reads
+    return svc.envelope(db, {"keyword": q, "series": series, "points": stored}, None, range, None, providers=("gdelt", "google_news"))
 
 
 @router.get("/news/{article_id}/related")

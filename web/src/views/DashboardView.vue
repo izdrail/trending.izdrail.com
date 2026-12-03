@@ -82,7 +82,7 @@ function ago(isoDate: string | null): string {
               <a v-if="s.url" :href="s.url" target="_blank" rel="noopener"
                 class="text-sm font-bold hover:text-payflo-pink transition-colors leading-snug block truncate">{{ s.title }}</a>
               <span v-else class="text-sm font-bold block truncate">{{ s.title }}</span>
-              <span v-if="s.score !== null" class="text-xs text-white/40">score {{ s.score }}</span>
+              <span v-if="(s.value ?? s.score) != null" class="text-xs text-white/40">{{ s.metric ?? 'score' }} {{ s.value ?? s.score }}</span>
             </div>
           </li>
         </ul>

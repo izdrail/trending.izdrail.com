@@ -18,6 +18,8 @@ export const DATA_MODE: 'live' | 'fixtures' = __DATA_MODE__;
 
 export interface ListParams { geo?: string; category?: string; range?: string; limit?: number; q?: string }
 
+interface DiscoveryRow { topic: string; growth_pct: number | null; provider: string; metric_type: string; anomaly?: boolean; sources?: AiDiscoveryItem['sources'] }
+
 export const data = {
   trending(p: ListParams): Promise<Envelope<TrendingItem[]>> {
     if (DATA_MODE === 'fixtures') return Promise.resolve(FIX_TRENDING);
@@ -49,7 +51,15 @@ export const data = {
   },
   aiDiscovery(): Promise<Envelope<AiDiscoveryItem[]>> {
     if (DATA_MODE === 'fixtures') return Promise.resolve(FIX_AI_DISCOVERY);
-    return api.get('/api/v2/ai/discovery');
+    return api.get<Envelope<{ items?: DiscoveryRow[] }>>('/api/v2/ai/discovery').then((e) => ({
+      ...e,
+      data: (e.data?.items ?? []).map((i) => ({
+        keyword: i.topic,
+        reason: `${i.growth_pct != null ? `${i.growth_pct > 0 ? '+' : ''}${i.growth_pct}% vs the previous period` : 'New in the data'}` +
+          ` (${i.provider}, ${i.metric_type})${i.anomaly ? ', unusual spike' : ''}`,
+        sources: i.sources,
+      })),
+    }));
   },
   ask(message: string): Promise<Envelope<AskResult>> {
     if (DATA_MODE === 'fixtures') {
