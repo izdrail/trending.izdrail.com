@@ -36,7 +36,7 @@ const stats = computed(() => kw.detail?.data.summary_stats ?? {});
       <div>
         <h1 class="text-2xl font-black gradient-text">{{ keyword }}</h1>
         <div v-if="kw.detail" class="flex flex-wrap gap-1.5 mt-2">
-          <span v-for="p in kw.detail.data.providers" :key="p"
+          <span v-for="p in kw.detail.data.providers ?? []" :key="p"
             class="badge bg-white/10 text-white/60 border border-white/10">{{ p }}</span>
         </div>
       </div>
@@ -87,9 +87,9 @@ const stats = computed(() => kw.detail?.data.summary_stats ?? {});
 
       <div class="grid gap-5 lg:grid-cols-2">
         <SectionCard title="Related topics" :sources="kw.detail?.meta.sources">
-          <EmptyState v-if="!kw.detail?.data.related.length" />
+          <EmptyState v-if="!kw.detail?.data.related?.length" />
           <ul v-else class="space-y-1">
-            <li v-for="r in kw.detail.data.related" :key="r.slug">
+            <li v-for="r in kw.detail.data.related ?? []" :key="r.slug">
               <router-link :to="{ name: 'keyword', params: { kw: r.topic } }"
                 class="flex items-center justify-between py-1.5 group">
                 <span class="text-sm font-bold group-hover:text-payflo-pink transition-colors">{{ r.topic }}</span>
@@ -100,9 +100,9 @@ const stats = computed(() => kw.detail?.data.summary_stats ?? {});
         </SectionCard>
 
         <SectionCard title="Rising queries" :sources="kw.detail?.meta.sources">
-          <EmptyState v-if="!kw.detail?.data.rising_queries.length" />
+          <EmptyState v-if="!kw.detail?.data.rising_queries?.length" />
           <ul v-else class="space-y-1">
-            <li v-for="q in kw.detail.data.rising_queries" :key="q.query"
+            <li v-for="q in kw.detail.data.rising_queries ?? []" :key="q.query"
               class="flex items-center justify-between py-1.5">
               <span class="text-sm">{{ q.query }}</span>
               <span class="text-xs font-black text-emerald-400">+{{ Math.round(q.growth_pct ?? 0) }}%</span>
@@ -113,9 +113,9 @@ const stats = computed(() => kw.detail?.data.summary_stats ?? {});
 
       <div class="grid gap-5 lg:grid-cols-2">
         <SectionCard title="News" :sources="kw.news?.meta.sources" collapsible>
-          <EmptyState v-if="!kw.news?.data.length" />
+          <EmptyState v-if="!kw.news?.data?.length" />
           <ul v-else class="space-y-3">
-            <li v-for="a in kw.news.data.slice(0, 6)" :key="a.id">
+            <li v-for="a in (kw.news.data ?? []).slice(0, 6)" :key="a.id">
               <a :href="a.url" target="_blank" rel="noopener"
                 class="text-sm font-bold hover:text-payflo-pink transition-colors leading-snug block">{{ a.title }}</a>
               <div class="text-xs text-white/40 mt-0.5">{{ a.source ?? 'unknown source' }}</div>
@@ -124,9 +124,9 @@ const stats = computed(() => kw.detail?.data.summary_stats ?? {});
         </SectionCard>
 
         <SectionCard title="Questions" :sources="kw.questions?.meta.sources" collapsible>
-          <EmptyState v-if="!kw.questions?.data.length" />
+          <EmptyState v-if="!kw.questions?.data?.length" />
           <ul v-else class="space-y-2">
-            <li v-for="(q, i) in kw.questions.data.slice(0, 8)" :key="i" class="text-sm text-white/80">{{ q.text }}</li>
+            <li v-for="(q, i) in (kw.questions.data ?? []).slice(0, 8)" :key="i" class="text-sm text-white/80">{{ q.text }}</li>
           </ul>
         </SectionCard>
       </div>

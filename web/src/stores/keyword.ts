@@ -32,7 +32,7 @@ export const useKeywordStore = defineStore('keyword', {
         this.history = history;
         this.news = news;
         this.questions = questions;
-        const related = detail.data.related.slice(0, 2).map((r) => r.topic);
+        const related = (detail.data.related ?? []).slice(0, 2).map((r) => r.topic);
         this.compare = await data.compare([kw, ...related], f.params).catch(() => null);
       } catch (e) {
         this.error = e instanceof Error ? e.message : 'failed to load';

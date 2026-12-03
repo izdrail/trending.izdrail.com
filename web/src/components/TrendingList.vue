@@ -4,7 +4,7 @@ import type { TrendingItem } from '../api/types';
 
 const props = withDefaults(defineProps<{ items: TrendingItem[]; pageSize?: number }>(), { pageSize: 5 });
 const expanded = ref(false);
-const visible = computed(() => expanded.value ? props.items : props.items.slice(0, props.pageSize));
+const visible = computed(() => expanded.value ? (props.items ?? []) : (props.items ?? []).slice(0, props.pageSize));
 
 function pct(v: number | null | undefined): string {
   if (v === null || v === undefined) return '';

@@ -8,8 +8,8 @@ import Chart from '../Chart.vue';
 const props = defineProps<{ rising: TrendingItem[]; declining: TrendingItem[]; loading?: boolean; height?: string }>();
 
 const rows = computed(() => [
-  ...props.rising.slice(0, 5).map((t) => ({ topic: t.topic, v: Math.abs(t.growth_pct ?? 0), dir: 'up' as const })),
-  ...props.declining.slice(0, 5).map((t) => ({ topic: t.topic, v: -Math.abs(t.growth_pct ?? 0), dir: 'down' as const })),
+  ...(props.rising ?? []).slice(0, 5).map((t) => ({ topic: t.topic, v: Math.abs(t.growth_pct ?? 0), dir: 'up' as const })),
+  ...(props.declining ?? []).slice(0, 5).map((t) => ({ topic: t.topic, v: -Math.abs(t.growth_pct ?? 0), dir: 'down' as const })),
 ].sort((a, b) => b.v - a.v));
 
 const fmt = (v: number) => `${v > 0 ? '+' : ''}${(Math.round(v * 10) / 10).toString()}%`;
@@ -57,7 +57,7 @@ const option = computed<EChartsCoreOption>(() => {
 });
 
 const rowsList = rows;
-const empty = computed(() => !props.rising.length && !props.declining.length);
+const empty = computed(() => !props.rising?.length && !props.declining?.length);
 </script>
 
 <template>

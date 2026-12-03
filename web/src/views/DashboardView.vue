@@ -50,7 +50,7 @@ function ago(isoDate: string | null): string {
         <EmptyState v-if="d.news.loading || d.news.error || !d.news.env?.data.length"
           :loading="d.news.loading" :error="d.news.error" />
         <ul v-else class="space-y-3">
-          <li v-for="a in d.news.env.data.slice(0, 6)" :key="a.id">
+          <li v-for="a in (d.news.env.data ?? []).slice(0, 6)" :key="a.id">
             <a :href="a.url" target="_blank" rel="noopener" class="text-sm font-bold hover:text-payflo-pink transition-colors leading-snug block">
               {{ a.title }}
             </a>
@@ -63,7 +63,7 @@ function ago(isoDate: string | null): string {
         <EmptyState v-if="d.questions.loading || d.questions.error || !d.questions.env?.data.length"
           :loading="d.questions.loading" :error="d.questions.error" />
         <ul v-else class="space-y-2">
-          <li v-for="(q, i) in d.questions.env.data.slice(0, 6)" :key="i">
+          <li v-for="(q, i) in (d.questions.env.data ?? []).slice(0, 6)" :key="i">
             <router-link :to="{ name: 'keyword', params: { kw: q.keyword ?? q.text } }"
               class="text-sm text-white/80 hover:text-payflo-pink transition-colors">
               {{ q.text }}
@@ -76,7 +76,7 @@ function ago(isoDate: string | null): string {
         <EmptyState v-if="d.social.loading || d.social.error || !d.social.env?.data.length"
           :loading="d.social.loading" :error="d.social.error" />
         <ul v-else class="space-y-3">
-          <li v-for="(s, i) in d.social.env.data.slice(0, 6)" :key="i" class="flex items-start gap-2">
+          <li v-for="(s, i) in (d.social.env.data ?? []).slice(0, 6)" :key="i" class="flex items-start gap-2">
             <span class="badge bg-white/10 text-white/60 border border-white/10 shrink-0 mt-0.5">{{ s.platform }}</span>
             <div class="min-w-0">
               <a v-if="s.url" :href="s.url" target="_blank" rel="noopener"

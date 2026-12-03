@@ -90,16 +90,47 @@ def _related(db: Session, kw: str) -> dict:
                         "metric_type": r.metric_type, "value": r.value} for r in soc]}
 
 
+def _contract_fields(db: Session, h: Optional[dict], summary: Optional[dict]) -> dict:
+    """Fields the frozen contract promises for /keyword/{kw}; always present, empty when nothing is stored."""
+    from app.db.models import Snapshot, Topic
+    out = {"summary_stats": {}, "related": [], "rising_queries": [], "geo_breakdown": [], "providers": []}
+    if not h:
+        return out
+    out["providers"] = sorted({s["provider"] for s in h.get("series", [])})
+    if summary:
+        out["summary_stats"] = {k: summary.get(k) for k in ("score", "growth_pct", "momentum", "zscore", "rank") if summary.get(k) is not None}
+    t = db.query(Topic).filter(Topic.slug == h["slug"]).first()
+    if t is None:
+        return out
+    if t.category:
+        peers = tq.ranked_topics(db, "30d", None, t.category, "trending", 6)
+        out["related"] = [{"topic": p["topic"], "slug": p["slug"], "score": p["score"]} for p in peers if p["slug"] != t.slug][:5]
+    rq = (db.query(SignalRow).filter(SignalRow.provider == "google_trends_interest",
+                                     SignalRow.metric_name == "related_rising_growth_pct")
+          .order_by(SignalRow.captured_at.desc()).limit(200).all())
+    seen = set()
+    for r in rq:
+        if (r.extra or {}).get("parent", "").lower() == t.name.lower() and r.keyword not in seen:
+            seen.add(r.keyword)
+            out["rising_queries"].append({"query": r.keyword, "growth_pct": r.value})
+    geo_rows = (db.query(Snapshot.geo, func.max(Snapshot.avg_value)).filter(Snapshot.topic_id == t.id, Snapshot.geo != "",
+                                                                           Snapshot.period == "day").group_by(Snapshot.geo).all())
+    out["geo_breakdown"] = [{"geo": g, "value": round(v, 2)} for g, v in geo_rows if v is not None]
+    return out
+
+
 @router.get("/keyword/{kw}")
 def keyword(kw: str, range: str = Query("30d", pattern="^(24h|7d|30d|90d|12m)$"),
             geo: Optional[str] = GEO_Q, db: Session = Depends(get_db)):
-    """Aggregates what lane A knows (history, rank, growth). Lanes B/C/E add news, questions, social, AI via their own endpoints."""
+    """Contract fields (summary_stats, related, rising_queries, geo_breakdown, providers) plus history, news, questions, social."""
     h = tq.keyword_history(db, kw, range, geo)
     related = _related(db, kw)
     if h is None:
-        return envelope(db, {"topic": kw, "known": False, **related}, range=range, geo=geo or "WW")
+        return envelope(db, {"topic": kw, "known": False, **_contract_fields(db, None, None), **related}, range=range, geo=geo or "WW")
     ranked = [i for i in tq.ranked_topics(db, range, geo, None, "trending", 100) if i["slug"] == h["slug"]]
-    return envelope(db, {**h, "known": True, "summary": ranked[0] if ranked else None, **related}, range=range, geo=geo or "WW")
+    summary = ranked[0] if ranked else None
+    return envelope(db, {**h, "known": True, "summary": summary, **_contract_fields(db, h, summary), **related},
+                    range=range, geo=geo or "WW")
 
 
 @router.get("/compare")
