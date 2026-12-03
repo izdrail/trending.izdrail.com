@@ -6,8 +6,9 @@ router = APIRouter()
 
 @router.get("/", include_in_schema=False)
 def read_root():
-    """Serve the UI from static files"""
-    ui_file = static_dir / "index.html"
+    """Serve the SPA when built, else the old static UI"""
+    from app.spa import spa_index
+    ui_file = spa_index() if spa_index().exists() else static_dir / "index.html"
 
     if not ui_file.exists():
         return JSONResponse(

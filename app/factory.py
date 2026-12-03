@@ -54,4 +54,6 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
         app.include_router(r.router)
     from app.api.routers import ai as ai_router  # lane E
     app.include_router(ai_router.router)
+    from app import spa
+    spa.register(app)  # last: catch-all must not shadow API routes
     return app
