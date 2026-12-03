@@ -85,6 +85,12 @@ MIN_BASELINE = 0.05   # previous-period mean (0..1, share of the provider's peak
 MIN_POINTS = 3
 
 
+def credible_growth(vals: List[float]) -> bool:
+    """Same rule for raw (un-normalised) series: scale by the series peak first."""
+    peak = max(vals) if vals else 0
+    return peak > 0 and _credible([v / peak for v in vals])
+
+
 def _credible(vals: List[float]) -> bool:
     n = len(vals)
     if n < MIN_POINTS:

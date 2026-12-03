@@ -90,6 +90,14 @@ def _related(db: Session, kw: str) -> dict:
                         "metric_type": r.metric_type, "value": r.value} for r in soc]}
 
 
+_STOP = {"the", "and", "for", "with", "how", "what", "why", "who", "are", "was", "can", "you", "your", "from", "this", "that", "new"}
+
+
+def _words(text: str) -> set:
+    import re
+    return {w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(w) > 2 and w not in _STOP}
+
+
 def _contract_fields(db: Session, h: Optional[dict], summary: Optional[dict]) -> dict:
     """Fields the frozen contract promises for /keyword/{kw}; always present, empty when nothing is stored."""
     from app.db.models import Snapshot, Topic
@@ -103,8 +111,10 @@ def _contract_fields(db: Session, h: Optional[dict], summary: Optional[dict]) ->
     if t is None:
         return out
     if t.category:
-        peers = tq.ranked_topics(db, "30d", None, t.category, "trending", 6)
-        out["related"] = [{"topic": p["topic"], "slug": p["slug"], "score": p["score"]} for p in peers if p["slug"] != t.slug][:5]
+        peers = tq.ranked_topics(db, "30d", None, t.category, "trending", 100)
+        mine = _words(t.name)
+        out["related"] = [{"topic": p["topic"], "slug": p["slug"], "score": p["score"]} for p in peers
+                          if p["slug"] != t.slug and mine & _words(p["topic"])][:5]  # same category AND a shared word, else empty
     rq = (db.query(SignalRow).filter(SignalRow.provider == "google_trends_interest",
                                      SignalRow.metric_name == "related_rising_growth_pct")
           .order_by(SignalRow.captured_at.desc()).limit(200).all())

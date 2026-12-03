@@ -87,6 +87,9 @@ def detect(db: Session, range_: str = "30d", category: Optional[str] = None, geo
         if z is not None and z in (float("inf"), float("-inf")):
             z = None
         g = growth_pct(series)
+        from app.services.trends_query import credible_growth
+        if g is not None and not credible_growth(series):
+            g = None  # same noise rule as /rising: tiny baseline is not a real mover
         t = topics[tid]
         out.append({
             "topic": t.name, "slug": t.slug, "topic_id": tid, "category": t.category, "provider": prov,
