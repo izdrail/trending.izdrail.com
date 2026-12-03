@@ -58,3 +58,23 @@ def test_long_keyword_news_falls_back_to_distinctive_words(db, monkeypatch):
     got = v2._news_by_words(db, "Nvidia chips linked to Iran satellite")
     assert [a["id"] for a in got] == [1]          # needs 2 distinctive words, not just "nvidia" or "iran"
     assert v2._related(db, "Nvidia chips linked to Iran satellite")["news"][0]["id"] == 1
+
+
+def test_merge_similar_folds_cross_platform_duplicates():
+    from app.services.trends_query import merge_similar
+    mk = lambda t, s, p: {"topic": t, "slug": t.lower().replace(" ", "-"), "score": s, "providers": p, "points": 1}  # noqa: E731
+    items = [mk("NSA advises immediate transition to post-quantum cryptography", 66.86, ["hackernews"]),
+             mk("NSA Advises Immediate Transition to Post-Quantum Cryptography", 60.0, ["lobsters"]),
+             mk("Bitcoin plunges", 50.0, ["bluesky"])]
+    out = merge_similar(items)
+    assert len(out) == 2
+    nsa = next(i for i in out if i["topic"].lower().startswith("nsa"))
+    assert nsa["providers"] == ["hackernews", "lobsters"] and nsa["score"] > 66.86
+    assert nsa["also_seen_as"] == ["NSA Advises Immediate Transition to Post-Quantum Cryptography"]
+    assert merge_similar(items[:1]) == items[:1]
+
+
+def test_merge_similar_keeps_items_that_differ_by_number():
+    from app.services.trends_query import merge_similar
+    mk = lambda t: {"topic": t, "slug": t, "score": 50.0, "providers": ["producthunt"], "points": 1}  # noqa: E731
+    assert len(merge_similar([mk("Launch 1"), mk("Launch 2"), mk("Launch 3")])) == 3

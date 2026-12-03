@@ -99,6 +99,37 @@ def _credible(vals: List[float]) -> bool:
     return scoring.mean(vals[-2 * w:-w]) >= MIN_BASELINE
 
 
+def merge_similar(items: List[dict], threshold: float = 0.7) -> List[dict]:
+    """The same story arrives under slightly different titles on different platforms ("NSA advises ..." on HN and
+    "NSA Advises ... Post-Quantum" on Lobsters). Fold near-identical titles into one row: the strongest member leads,
+    providers are unioned, and the cross-platform bonus (derived) is added for the extra sources."""
+    from app.services.news_utils import cluster_titles
+    if len(items) < 2:
+        return items
+    idx = cluster_titles([i["topic"] for i in items], threshold)
+    import re
+    groups: Dict[tuple, List[dict]] = defaultdict(list)
+    for it, g in zip(items, idx):
+        # "Launch 1" and "Launch 2", or "iOS 17" and "iOS 18", are different things: numbers must agree to merge
+        nums = frozenset(re.findall(r"\d+", it["topic"]))
+        groups[(g, nums)].append(it)
+    out = []
+    for members in groups.values():
+        lead = max(members, key=lambda m: (m["score"], len(m["providers"])))
+        if len(members) == 1:
+            out.append(lead)
+            continue
+        union = sorted({p for m in members for p in m["providers"]})
+        extra = max(0, len(union) - len(lead["providers"]))
+        merged = dict(lead)
+        merged["providers"] = union
+        merged["score"] = round(min(100.0, lead["score"] + extra * (10 / 3)), 2)
+        merged["also_seen_as"] = [m["topic"] for m in members if m is not lead and m["topic"] != lead["topic"]]
+        merged["points"] = max(m["points"] for m in members)
+        out.append(merged)
+    return out
+
+
 def ranked_topics(db: Session, range_: str = "7d", geo: Optional[str] = None, category: Optional[str] = None,
                   kind: str = "trending", limit: int = 20, now: Optional[datetime] = None) -> List[dict]:
     """kind: trending (score) | rising (growth desc) | declining (growth asc)."""
@@ -131,6 +162,7 @@ def ranked_topics(db: Session, range_: str = "7d", geo: Optional[str] = None, ca
             "last_seen_at": latest_bucket.isoformat() + "Z", "metric_type": "derived",
         })
     if kind == "trending":
+        items = merge_similar(items)
         items.sort(key=lambda i: (-i["score"], -len(i["providers"]), i["topic"]))
     elif kind == "rising":
         items = [i for i in items if i["growth_pct"] is not None and i["growth_pct"] > 0]
