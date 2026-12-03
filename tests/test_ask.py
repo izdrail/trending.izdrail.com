@@ -69,3 +69,17 @@ def test_ask_endpoint_validates():
     c = TestClient(create_app())
     assert c.post("/api/v2/ai/ask", json={"message": ""}).status_code == 422
     assert c.post("/api/v2/ai/ask", json={"message": "x" * 501}).status_code == 422
+
+
+def test_ask_falls_back_when_model_leaks_reasoning(db):
+    seed(db)
+
+    class Thinker:
+        model = "x"
+
+        async def chat(self, *a, **k):
+            return "We are given a list of evidence. We need to answer about Zig [T1]."
+
+    r = asyncio.run(ask.ask(db, "what is trending in gaming this week", Thinker()))
+    assert "We are given" not in r["answer"] and r["answer"] == r["deterministic_answer"]
+    assert r["llm_status"].startswith("rejected")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -14,6 +15,16 @@ from app.core.config import settings
 
 class AIUnavailable(Exception):
     pass
+
+
+_THINK_RE = re.compile(r"<think>.*?</think>", re.S | re.I)
+
+
+def strip_thinking(text: str) -> str:
+    """Remove <think> blocks (closed, or an unclosed one running to the end) from a model reply."""
+    text = _THINK_RE.sub("", text or "")
+    text = re.sub(r"<think>.*\Z", "", text, flags=re.S | re.I)
+    return text.replace("</think>", "").strip()
 
 
 class OllamaClient:
@@ -67,7 +78,7 @@ class OllamaClient:
                 r = await c.post(f"{self.base_url}/api/chat", json=body)
             if r.status_code >= 400:
                 raise AIUnavailable(f"Ollama returned HTTP {r.status_code}")
-            text = (r.json().get("message") or {}).get("content", "").strip()
+            text = strip_thinking((r.json().get("message") or {}).get("content", ""))
         except httpx.HTTPError as e:
             raise AIUnavailable(f"Ollama request failed: {type(e).__name__}") from e
         except ValueError as e:

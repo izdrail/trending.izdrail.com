@@ -53,3 +53,11 @@ def test_disabled(monkeypatch):
     monkeypatch.setenv("AI_ENABLED", "false")
     with pytest.raises(AIUnavailable):
         run(make(lambda r: httpx.Response(200)).chat("s", "u"))
+
+
+def test_think_blocks_are_stripped():
+    from app.ai.client import strip_thinking
+    assert strip_thinking("<think>we are given</think>\nFinal answer") == "Final answer"
+    assert strip_thinking("<think>never closed reasoning") == ""
+    c = make(lambda r: httpx.Response(200, json={"message": {"content": "<think>x</think>ok"}}))
+    assert run(c.chat("s", "u")) == "ok"

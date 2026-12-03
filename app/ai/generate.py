@@ -1,6 +1,7 @@
 """Guarded generation: tight prompt with retrieved rows only, citation + number checks, insight cache."""
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 from typing import Any, Callable, Optional
 
@@ -34,6 +35,13 @@ def cache_put(db: Session, kind: str, subject: str, payload: dict, model: str) -
     db.commit()
 
 
+_LEAK_RE = re.compile(r"^\s*(we are given|we need to|okay,? (let|so|i)|let me|let's|first,? (i|we)|the user (is asking|wants)|i need to|looking at the evidence|hmm)", re.I)
+
+
+def looks_like_reasoning(text: str) -> bool:
+    return bool(_LEAK_RE.search(text or "")) or "<think>" in (text or "").lower()
+
+
 async def grounded_text(evidence: Evidence, instruction: str, client: Optional[OllamaClient] = None,
                         fallback: Optional[str] = None, num_predict: int = 500) -> dict:
     """Returns {text, sources, grounded, llm_status}. Falls back to `fallback` (built from rows) on any failure."""
@@ -43,6 +51,9 @@ async def grounded_text(evidence: Evidence, instruction: str, client: Optional[O
         raw = await client.chat(SYSTEM, prompt, num_predict=num_predict)
     except AIUnavailable as e:
         return {"text": fallback, "sources": evidence.sources(), "grounded": True, "llm_status": f"unavailable: {e}"}
+    if looks_like_reasoning(raw):
+        return {"text": fallback, "sources": evidence.sources(), "grounded": True,
+                "llm_status": "rejected: model returned reasoning text instead of an answer"}
     bad = ungrounded_numbers(raw, evidence.render())
     if bad:
         return {"text": fallback, "sources": evidence.sources(), "grounded": True,
