@@ -23,3 +23,14 @@ def test_backfill(db):
     db.commit()
     assert backfill_categories(db) == 1
     assert db.query(Topic).filter_by(slug="x-election").one().category == "politics"
+
+
+def test_news_and_sport_vocabulary_round_two():
+    from app.services.categorize import infer_category as c
+    assert c("Russian strikes hit Kharkiv and Kyiv") == "politics"
+    assert c("Labour plans wider BBC licence fee") == "politics"
+    assert c("lewis hamilton abu dhabi grand prix") == "sports"
+    assert c("aj allmendinger nebraska racing sponsorship") == "sports"
+    assert c("met office uk winter outlook") == "environment"
+    assert c("Dune: Part Three premiere") == "entertainment"
+    assert c("Amanda Seyfried") is None and c("Friday") is None  # people and bare words stay uncategorised
