@@ -39,4 +39,9 @@ def test_citation_styles_are_not_numbers_but_invented_metrics_still_fail():
 
 def test_strip_tags_leaves_no_stray_punctuation():
     from app.ai.grounding import strip_tags
-    assert strip_tags("as advised by the NSA (S1, S2),,,,,.") == "as advised by the NSA."
+    assert strip_tags("as advised by the NSA (S1, S2),,,,,.") == "As advised by the NSA."
+
+
+def test_strip_tags_repairs_sentence_start():
+    from app.ai.grounding import strip_tags
+    assert strip_tags("[T1] indicates a trend. (S2) shows more.") == "Indicates a trend. Shows more."

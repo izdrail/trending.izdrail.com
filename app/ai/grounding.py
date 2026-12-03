@@ -117,7 +117,9 @@ def strip_tags(text: str) -> str:
     out = re.sub(r"\s{2,}", " ", _drop_tags(text))
     out = re.sub(r"\s+([.,;:!?])", r"\1", out)
     out = re.sub(r"([,;])(?:\s*[,;])+", r"\1", out)
-    return re.sub(r",\s*([.!?])", r"\1", out).strip()
+    out = re.sub(r",\s*([.!?])", r"\1", out).strip()
+    out = re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), out)  # repair sentence starts after a tag was removed
+    return out
 
 
 def find_topic(db: Session, keyword: str) -> Optional[Topic]:

@@ -120,3 +120,34 @@ def test_reasoning_openers_detected():
     for t in ("First, the user's question is about X.", "Okay, let me see", "The user's query asks...", "So, the user wants"):
         assert looks_like_reasoning(t)
     assert not looks_like_reasoning("Zig leads gaming this week.")
+
+
+def test_subject_extraction_and_topic_retrieval(db):
+    from app.db.models import ArticleRow
+    seed(db)
+    assert ask.extract_subject(db, "what is trending in gaming this week") is None
+    assert ask.extract_subject(db, "fastest rising topics this month") is None
+    assert ask.extract_subject(db, "news about bitcoin") == "bitcoin"
+    assert ask.extract_subject(db, "tell me about Taylor Swift?") == "Taylor Swift"
+    assert ask.extract_subject(db, "tell me about Zig 1.0 released") == "Zig 1.0 released"  # known topic
+
+
+def test_topic_question_is_answered_from_topic_rows_not_global_trending(db):
+    seed(db)
+
+    class Down2:
+        model = "x"
+
+        async def chat(self, *a, **k):
+            raise AIUnavailable("down")
+
+    r = asyncio.run(ask.ask(db, "tell me about Zig 1.0 released", Down2()))
+    assert r["has_data"] and r["interpreted"]["subject"] == "Zig 1.0 released"
+    assert "Zig 1.0 released" in r["deterministic_answer"]
+    r2 = asyncio.run(ask.ask(db, "tell me about Taylor Swift", Down2()))
+    assert r2["has_data"] is False and r2["items"] == []   # honest no-data, not global trending
+
+
+def test_category_match_is_whole_word(db):
+    assert ask.parse("tell me about Michael Caine")["category"] is None
+    assert ask.parse("what is trending in ai")["category"] == "ai"

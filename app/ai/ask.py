@@ -54,12 +54,37 @@ WINDOWS = (("today", "24h"), ("tonight", "24h"), ("right now", "24h"), ("last 24
 RANGE_DAYS = {"24h": 1, "7d": 7, "30d": 30, "90d": 90, "12m": 365}
 
 
+SUBJECT_RE = re.compile(
+    r"\b(?:tell me about|about|regarding|on|for|around|who is|who are|what is|what's|whats|explain)\s+(?:the\s+|a\s+)?(.+?)"
+    r"(?:\s+(?:today|tonight|this week|this month|this year|right now|lately|recently|now)\b.*)?[?.!\s]*$", re.I)
+GENERIC_SUBJECT = {"trending", "trend", "trends", "popular", "hot", "happening", "new", "rising", "falling", "news", "going on",
+                   "up", "everything", "anything", "something", "it", "this", "that", "me", "you", "the news", "latest"}
+
+
+def extract_subject(db: Session, message: str) -> Optional[str]:
+    """A named topic/entity the user asks about: a known topic name in the text, else the phrase after about/on/for/who is."""
+    from app.ai.grounding import topics_mentioned
+    cat_words = {w for syns in SYNONYMS.values() for w in syns} | set(CATEGORIES) | {l.lower() for l in CATEGORIES.values()}
+    known = [t for t in topics_mentioned(db, message, 1) if t.name.lower() not in cat_words]
+    if known:
+        return known[0].name
+    m = SUBJECT_RE.search(message.strip())
+    if not m:
+        return None
+    sub = re.sub(r"^(?:in|the)\s+", "", m.group(1).strip(), flags=re.I).strip(" ?.!\"'")
+    if not (2 <= len(sub) <= 60) or sub.lower() in GENERIC_SUBJECT or sub.lower() in cat_words:
+        return None
+    if sub.lower().split()[0] in INTENT_WORDS:
+        return None  # "trending in gaming", "rising topics": a trend question, not a named subject
+    return sub
+
+
 def parse(message: str) -> Dict:
     m = message.lower()
     words = set(re.findall(r"[a-z0-9']+", m))
     category = None
     for slug, label in CATEGORIES.items():
-        if slug in m or label.lower() in m:
+        if re.search(rf"\b{re.escape(slug)}\b", m) or re.search(rf"\b{re.escape(label.lower())}\b", m):
             category = slug
             break
     if not category:
@@ -82,8 +107,31 @@ def parse(message: str) -> Dict:
             "want_questions": "questions" in words or "people ask" in m or "asking" in words}
 
 
+def retrieve_subject(db: Session, q: Dict, now: datetime) -> Dict[str, list]:
+    """Rows about one named topic: its ranked row (if known), news, social mentions and questions that contain it."""
+    sub = q["subject"]
+    low = sub.lower()
+    since = now - timedelta(days=RANGE_DAYS[q["range"]])
+    from app.services.topics import normalize_keyword
+    slug = normalize_keyword(sub).replace(" ", "-")
+    topics = [t for t in tq.ranked_topics(db, q["range"], None, None, "trending", 200, now) if t["slug"] == slug][:1]
+    news = news_svc.list_news(db, q=sub, sort="latest", limit=5)
+    soc = [r for r in db.query(SignalRow).filter(func.lower(SignalRow.keyword).contains(low), SignalRow.provider.in_(SOCIAL),
+                                                 SignalRow.captured_at >= since)
+           .order_by(SignalRow.captured_at.desc()).limit(40).all() if r.metric_name != "rank"]
+    seen, uniq = set(), []
+    for r in sorted(soc, key=lambda r: -(r.value or 0)):
+        if r.keyword not in seen:
+            seen.add(r.keyword)
+            uniq.append(r)
+    qs = db.query(QuestionRow).filter(func.lower(QuestionRow.keyword).contains(low)).order_by(QuestionRow.captured_at.desc()).limit(6).all()
+    return {"topics": topics, "news": news, "social": uniq[:6], "questions": qs}
+
+
 def retrieve(db: Session, q: Dict, now: Optional[datetime] = None) -> Dict[str, list]:
     now = now or datetime.utcnow()
+    if q.get("subject"):
+        return retrieve_subject(db, q, now)
     since = now - timedelta(days=RANGE_DAYS[q["range"]])
     topics = tq.ranked_topics(db, q["range"], None, q["category"], q["kind"], 8, now)
     news = news_svc.list_news(db, category=q["category"], start=since, sort="trending", limit=5)
@@ -132,7 +180,12 @@ def build(q: Dict, rows: Dict[str, list]) -> tuple:
         items.append({"tag": tag, "type": "question", "title": r.text, "url": r.source_url})
 
     scope = f"{CATEGORIES[q['category']] if q['category'] else 'all categories'}, last {q['range']}"
-    if rows["topics"]:
+    if q.get("subject") and rows["topics"]:
+        t = rows["topics"][0]
+        lines.append(f"{t['topic']}: derived score {t['score']}"
+                     + (f", growth {_pct(t['growth_pct'])}" if t["growth_pct"] is not None else "")
+                     + f", seen on {', '.join(t['providers'])}.")
+    elif rows["topics"]:
         head = {"trending": "Top trending topics", "rising": "Fastest rising topics", "declining": "Fastest declining topics"}[q["kind"]]
         lines.append(f"{head} ({scope}): " + "; ".join(
             f"{t['topic']} (growth {_pct(t['growth_pct'])})" if t["growth_pct"] is not None else t["topic"] for t in rows["topics"][:5]) + ".")
@@ -147,12 +200,17 @@ def build(q: Dict, rows: Dict[str, list]) -> tuple:
 
 async def ask(db: Session, message: str, client: Optional[OllamaClient] = None, now: Optional[datetime] = None) -> dict:
     q = parse(message)
+    q["subject"] = extract_subject(db, message)
+    if q["subject"]:
+        q["understood"] = True
+        q["range"] = "30d" if q["range"] == "7d" and not any(k in message.lower() for k, _ in WINDOWS) else q["range"]
     if not q["understood"]:
         return {"interpreted": {"category": None, "range": None, "kind": None}, "answer": UNCLEAR, "has_data": False,
                 "items": [], "sources": [], "llm_status": "not_called"}
     rows = retrieve(db, q, now)
     ev, items, det = build(q, rows)
-    base = {"interpreted": {"category": q["category"], "range": q["range"], "kind": q["kind"]}}
+    base = {"interpreted": {"category": q["category"], "range": q["range"], "kind": q["kind"],
+                            **({"subject": q["subject"]} if q.get("subject") else {})}}
     if ev.empty:
         return {**base, "answer": REFUSAL, "has_data": False, "items": [], "sources": [], "llm_status": "not_called"}
     res = await grounded_text(
