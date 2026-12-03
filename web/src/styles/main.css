@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --gradient-purple-pink: linear-gradient(to right, #7c3aed, #ec4899);
+  --bg-gradient: linear-gradient(135deg, #0f172a 0%, #2a1030 100%);
+}
+
+html { background-color: #0f172a; }
+body {
+  @apply font-sans text-white/90 antialiased;
+  background: var(--bg-gradient);
+  background-attachment: fixed;
+  min-height: 100vh;
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold transition-all duration-300 text-center text-sm;
+  }
+  .btn-primary {
+    @apply btn bg-payflo-purple text-white shadow-lg shadow-payflo-purple/25 hover:shadow-payflo-purple/40 hover:scale-105 active:scale-95;
+  }
+  .btn-secondary {
+    @apply btn bg-white/10 text-white border border-white/20 backdrop-blur-sm hover:bg-white/20 active:scale-95;
+  }
+  .glass-card {
+    @apply bg-white/5 border border-white/10 backdrop-blur-md rounded-2xl p-6 transition-all duration-300;
+  }
+  .input {
+    @apply w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder-white/40
+      focus:outline-none focus:ring-2 focus:ring-payflo-purple/60 focus:border-payflo-purple/60;
+  }
+  .label { @apply block text-sm font-semibold text-white/70 mb-1.5; }
+  .th { @apply text-left text-xs font-bold uppercase tracking-wider text-white/50 px-4 py-3; }
+  .td { @apply px-4 py-3 text-sm border-t border-white/5; }
+  .nav-link {
+    @apply flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-semibold text-white/60
+      hover:text-white hover:bg-white/5 transition-colors;
+  }
+  .nav-link.active { @apply text-white bg-payflo-purple/20 border border-payflo-purple/30; }
+  .badge { @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold; }
+}
+
+.gradient-text {
+  @apply bg-clip-text text-transparent font-black;
+  background-image: var(--gradient-purple-pink);
+}
+
+:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }

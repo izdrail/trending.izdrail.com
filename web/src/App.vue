@@ -1,0 +1,68 @@
+<script setup lang="ts">
+import { useRoute } from 'vue-router';
+import FilterBar from './components/FilterBar.vue';
+import { DATA_MODE } from './api';
+
+const route = useRoute();
+
+const NAV = [
+  { name: 'dashboard', label: 'Dashboard', icon: 'M3 12l9-9 9 9M5 10v10h14V10' },
+  { name: 'compare', label: 'Compare', icon: 'M3 17l6-6 4 4 8-8M15 7h6v6' },
+];
+</script>
+
+<template>
+  <div class="flex min-h-screen">
+    <aside class="w-64 shrink-0 border-r border-white/10 bg-payflo-darker/60 backdrop-blur-xl p-4 hidden lg:flex lg:flex-col" aria-label="Main navigation">
+      <div class="px-2 py-4">
+        <div class="text-xl font-black"><span class="gradient-text">Trending</span></div>
+        <div class="text-xs text-white/40 mt-1">Trends Intelligence · by izdrail</div>
+      </div>
+      <nav class="mt-4 space-y-1 flex-1">
+        <router-link v-for="item in NAV" :key="item.name" :to="{ name: item.name }" class="nav-link"
+          :class="{ active: route.name === item.name }">
+          <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" :d="item.icon" />
+          </svg>
+          {{ item.label }}
+        </router-link>
+      </nav>
+      <div class="border-t border-white/10 pt-3 px-2 space-y-1">
+        <a href="/legacy/" class="nav-link">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          Legacy UI
+        </a>
+        <a href="/docs" class="nav-link">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-6m4 6V7m4 10v-3M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z" />
+          </svg>
+          API docs
+        </a>
+      </div>
+    </aside>
+
+    <div class="flex-1 min-w-0">
+      <div v-if="DATA_MODE === 'fixtures'" role="status"
+        class="bg-amber-500/15 border-b border-amber-500/30 text-amber-300 text-center text-xs font-bold py-1.5 px-4">
+        FIXTURE MODE — local sample data for development only, not live trends.
+      </div>
+      <header class="lg:hidden flex items-center justify-between gap-2 p-4 border-b border-white/10">
+        <router-link :to="{ name: 'dashboard' }" class="text-lg font-black shrink-0"><span class="gradient-text">Trending</span></router-link>
+        <nav class="flex gap-1 overflow-x-auto" aria-label="Mobile navigation">
+          <router-link v-for="item in NAV" :key="item.name" :to="{ name: item.name }"
+            class="px-2 py-1 text-xs font-bold rounded-lg whitespace-nowrap"
+            :class="route.name === item.name ? 'bg-payflo-purple/30 text-white' : 'text-white/50'">
+            {{ item.label }}
+          </router-link>
+          <a href="/legacy/" class="px-2 py-1 text-xs font-bold rounded-lg whitespace-nowrap text-white/50">Legacy</a>
+        </nav>
+      </header>
+      <FilterBar />
+      <main class="p-4 md:p-6 max-w-[1400px] mx-auto">
+        <router-view />
+      </main>
+    </div>
+  </div>
+</template>

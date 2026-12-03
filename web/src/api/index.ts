@@ -1,0 +1,66 @@
+// Data layer. Live mode calls the real /api/v2 endpoints (contract shapes).
+// Fixtures mode (VITE_DATA_MODE=fixtures, dev/screenshots only) returns local fixture data.
+// Live mode NEVER invents data: failed/empty endpoints surface as empty states in the UI.
+import { api, qs } from './client';
+import type {
+  Envelope, TrendingItem, Article, Question, SocialItem, KeywordDetail,
+  Series, CompareSeries, AiDiscoveryItem,
+} from './types';
+import {
+  FIX_TRENDING, FIX_RISING, FIX_DECLINING, FIX_NEWS, FIX_QUESTIONS, FIX_SOCIAL,
+  FIX_AI_DISCOVERY, FIX_KEYWORD, FIX_NEWS_VOLUME, historyFixture, compareFixture,
+} from './fixtures';
+
+// Baked in at build time via vite define (see vite.config.ts) so the fixtures
+// module is tree-shaken out of live builds entirely.
+declare const __DATA_MODE__: 'live' | 'fixtures';
+export const DATA_MODE: 'live' | 'fixtures' = __DATA_MODE__;
+
+export interface ListParams { geo?: string; category?: string; range?: string; limit?: number; q?: string }
+
+export const data = {
+  trending(p: ListParams): Promise<Envelope<TrendingItem[]>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve(FIX_TRENDING);
+    return api.get(`/api/v2/trending${qs(p)}`);
+  },
+  rising(p: ListParams): Promise<Envelope<TrendingItem[]>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve(FIX_RISING);
+    return api.get(`/api/v2/rising${qs(p)}`);
+  },
+  declining(p: ListParams): Promise<Envelope<TrendingItem[]>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve(FIX_DECLINING);
+    return api.get(`/api/v2/declining${qs(p)}`);
+  },
+  news(p: ListParams & { sort?: string }): Promise<Envelope<Article[]>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve(FIX_NEWS);
+    return api.get(`/api/v2/news${qs({ ...p, sort: p.sort ?? 'trending' })}`);
+  },
+  newsVolume(p: ListParams): Promise<Envelope<{ points: [string, number][] }>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve(FIX_NEWS_VOLUME);
+    return api.get(`/api/v2/news/volume${qs(p)}`);
+  },
+  questions(p: ListParams): Promise<Envelope<Question[]>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve(FIX_QUESTIONS);
+    return api.get(`/api/v2/questions${qs(p)}`);
+  },
+  social(p: ListParams & { platform?: string }): Promise<Envelope<SocialItem[]>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve(FIX_SOCIAL);
+    return api.get(`/api/v2/social${qs(p)}`);
+  },
+  aiDiscovery(): Promise<Envelope<AiDiscoveryItem[]>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve(FIX_AI_DISCOVERY);
+    return api.get('/api/v2/ai/discovery');
+  },
+  keyword(kw: string, p: ListParams): Promise<Envelope<KeywordDetail>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve({ ...FIX_KEYWORD, data: { ...FIX_KEYWORD.data, topic: kw } });
+    return api.get(`/api/v2/keyword/${encodeURIComponent(kw)}${qs(p)}`);
+  },
+  keywordHistory(kw: string, p: ListParams): Promise<Envelope<{ series: Series[] }>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve(historyFixture(kw));
+    return api.get(`/api/v2/keyword/${encodeURIComponent(kw)}/history${qs(p)}`);
+  },
+  compare(keywords: string[], p: ListParams): Promise<Envelope<{ series: CompareSeries[] }>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve(compareFixture(keywords));
+    return api.get(`/api/v2/compare${qs({ ...p, keywords: keywords.join(',') })}`);
+  },
+};

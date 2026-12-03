@@ -1,0 +1,15 @@
+// Shared modular ECharts instance (keeps the bundle small vs. full 'echarts' import).
+import * as echarts from 'echarts/core';
+import { LineChart, BarChart, TreemapChart, MapChart } from 'echarts/charts';
+import {
+  GridComponent, TooltipComponent, LegendComponent, VisualMapComponent, MarkPointComponent,
+} from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
+
+echarts.use([
+  LineChart, BarChart, TreemapChart, MapChart,
+  GridComponent, TooltipComponent, LegendComponent, VisualMapComponent, MarkPointComponent,
+  CanvasRenderer,
+]);
+
+export default echarts;
