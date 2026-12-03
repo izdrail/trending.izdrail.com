@@ -60,10 +60,13 @@ def is_anomaly(z: Optional[float], threshold: float = 2.5) -> bool:
     return z is not None and z >= threshold
 
 
-def topic_score(latest_normalised: Sequence[float], n_providers: int) -> float:
-    """0-100. Mean of per-source normalised latest values (0..1) plus a cross-platform bonus."""
+def topic_score(latest_normalised: Sequence[float], n_providers: int, points: int = 7) -> float:
+    """0-100, derived. Mean of per-source normalised latest values (0..1) plus a cross-platform bonus.
+    Each provider's own #1 normalises to 1.0, so ties are common; `points` (buckets seen, up to 7) adds a persistence
+    weight so a topic seen on several days outranks a one-off snapshot with the same normalised value."""
     if not latest_normalised:
         return 0.0
-    base = mean(latest_normalised) * 90
+    persistence = 0.7 + 0.3 * min(max(points, 1), 7) / 7
+    base = mean(latest_normalised) * 90 * persistence
     bonus = min(max(n_providers - 1, 0), 3) * (10 / 3)
     return round(min(base + bonus, 100.0), 2)

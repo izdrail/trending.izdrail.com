@@ -11,3 +11,10 @@ def test_credible_growth_raw_series():
     assert not credible_growth([0.01, 0.01, 0.02, 100, 100])   # tiny baseline vs peak
     assert not credible_growth([5, 50])                          # too short
     assert credible_growth([40, 45, 50, 80, 100])
+
+
+def test_score_persistence_separates_one_off_from_sustained():
+    from app.services.scoring import topic_score
+    assert topic_score([1.0], 1, 7) == 90.0
+    assert topic_score([1.0], 1, 1) < topic_score([1.0], 1, 4) < topic_score([1.0], 1, 7)
+    assert topic_score([1.0, 1.0], 2, 1) > topic_score([1.0], 1, 7) - 25  # corroboration still counts

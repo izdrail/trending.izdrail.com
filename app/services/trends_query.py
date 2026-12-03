@@ -125,7 +125,7 @@ def ranked_topics(db: Session, range_: str = "7d", geo: Optional[str] = None, ca
         t = topics[tid]
         items.append({
             "topic": t.name, "slug": t.slug, "category": t.category,
-            "score": scoring.topic_score(latest_vals, len(providers_by_topic[tid])),
+            "score": scoring.topic_score(latest_vals, len(providers_by_topic[tid]), len(vals)),
             "growth_pct": g, "momentum": scoring.momentum(vals), "zscore": z, "anomaly": scoring.is_anomaly(z),
             "providers": sorted(providers_by_topic[tid]), "points": len(vals),
             "last_seen_at": latest_bucket.isoformat() + "Z", "metric_type": "derived",
