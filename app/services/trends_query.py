@@ -182,8 +182,11 @@ def _metric_types(db: Session, topic_id: int) -> Dict[Tuple[str, str], str]:
 def compare(db: Session, keywords: List[str], range_: str = "30d", geo: Optional[str] = None,
             now: Optional[datetime] = None) -> dict:
     """Per keyword: one normalised 0-100 series (mean of its provider series, each scaled to its own peak)."""
-    out, missing = [], []
+    out, missing, seen = [], [], set()
     for kw in keywords:
+        if kw.strip().lower() in seen:
+            continue  # duplicate chip: one series only
+        seen.add(kw.strip().lower())
         h = keyword_history(db, kw, range_, geo, now)
         if not h or not h["series"]:
             missing.append(kw)

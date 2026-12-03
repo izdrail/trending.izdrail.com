@@ -18,3 +18,9 @@ def test_score_persistence_separates_one_off_from_sustained():
     assert topic_score([1.0], 1, 7) == 90.0
     assert topic_score([1.0], 1, 1) < topic_score([1.0], 1, 4) < topic_score([1.0], 1, 7)
     assert topic_score([1.0, 1.0], 2, 1) > topic_score([1.0], 1, 7) - 25  # corroboration still counts
+
+
+def test_compare_dedupes_keywords_case_insensitively(db):
+    from app.services import trends_query as tq
+    out = tq.compare(db, ["Zig", "zig", "Rust"], "30d")
+    assert out["missing"] == ["Zig", "Rust"]

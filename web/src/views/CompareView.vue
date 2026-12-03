@@ -11,13 +11,13 @@ const filters = useFiltersStore();
 const route = useRoute();
 const input = ref('');
 const fromUrl = String(route.query.keywords ?? '').split(',').map((k) => k.trim()).filter(Boolean).slice(0, 5);
-const keywords = ref<string[]>(fromUrl);
-const result = ref<Envelope<{ series: CompareSeries[] }> | null>(null);
+const keywords = ref<string[]>(fromUrl.filter((k, i) => fromUrl.findIndex((x) => x.toLowerCase() === k.toLowerCase()) === i));
+const result = ref<Envelope<{ series: CompareSeries[]; missing?: string[] }> | null>(null);
 const loading = ref(false);
 
 function add() {
   const parts = input.value.split(',').map((s) => s.trim()).filter(Boolean);
-  for (const p of parts) if (!keywords.value.includes(p) && keywords.value.length < 5) keywords.value.push(p);
+  for (const p of parts) if (!keywords.value.some((k) => k.toLowerCase() === p.toLowerCase()) && keywords.value.length < 5) keywords.value.push(p);
   input.value = '';
 }
 
@@ -49,6 +49,9 @@ watch(() => [keywords.value.length, filters.range, filters.geo], run);
       </div>
       <CompareChart v-if="keywords.length >= 2" :series="result?.data.series ?? []" :loading="loading" />
       <div v-else class="text-sm text-white/40 text-center py-10" role="status">Add at least two keywords to compare.</div>
+      <p v-if="result?.data.missing?.length" class="text-xs text-white/50 mt-3" role="status">
+        No stored data yet for: {{ result.data.missing.join(', ') }}. Not drawn on the chart.
+      </p>
     </SectionCard>
   </div>
 </template>
