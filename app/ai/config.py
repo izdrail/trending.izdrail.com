@@ -14,7 +14,7 @@ class AISettings:
 
     @property
     def model(self) -> str:
-        return os.getenv("AI_MODEL", "qwen3:4b")
+        return os.getenv("AI_MODEL", "gemma3:4b")
 
     @property
     def ask_model(self) -> str:
