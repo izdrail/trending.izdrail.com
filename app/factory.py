@@ -44,4 +44,6 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
 
     for r in (system, trends, trending, meta, exports, comparisons, admin, providers, v2):
         app.include_router(r.router)
+    from app.api.routers import ai as ai_router  # lane E
+    app.include_router(ai_router.router)
     return app
