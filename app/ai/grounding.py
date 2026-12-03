@@ -21,6 +21,13 @@ from app.services.topics import normalize_keyword
 
 RANGE_DAYS = {"24h": 1, "7d": 7, "30d": 30, "90d": 90, "12m": 365}
 TAG_RE = re.compile(r"\[([SAQVT]\d+)\]")
+# Models cite as [S5], (S5, A7), [S5, S6] or a bare S5: all are citations, never metric values.
+TAG_GROUP_RE = re.compile(r"[\[(]\s*(?:[SAQVT]\d+\s*[,;&]?\s*(?:and\s+)?)+[\])]")
+BARE_TAG_RE = re.compile(r"\b[SAQVT]\d+\b")
+
+
+def _drop_tags(text: str) -> str:
+    return BARE_TAG_RE.sub("", TAG_GROUP_RE.sub("", text))
 NUM_RE = re.compile(r"\d[\d,]*(?:\.\d+)?%?")
 
 
@@ -66,12 +73,12 @@ def _norm_num(s: str) -> str:
 
 
 def numbers_in(text: str) -> Set[str]:
-    return {_norm_num(m) for m in NUM_RE.findall(TAG_RE.sub("", text))}
+    return {_norm_num(m) for m in NUM_RE.findall(_drop_tags(text))}
 
 
 def evidence_numbers(ev_text: str, extra: str = "") -> Set[str]:
     nums = set()
-    for m in NUM_RE.findall(TAG_RE.sub("", ev_text + " " + extra)):
+    for m in NUM_RE.findall(_drop_tags(ev_text + " " + extra)):
         raw = m.rstrip("%").replace(",", "")
         n = _norm_num(m)
         nums.add(n)
@@ -103,12 +110,14 @@ def ungrounded_numbers(answer: str, evidence_text: str, extra: str = "") -> List
 
 def cited_tags(answer: str, evidence: Evidence) -> Set[str]:
     valid = {f.tag for f in evidence.facts}
-    return {t for t in TAG_RE.findall(answer) if t in valid}
+    return {t for t in BARE_TAG_RE.findall(answer) if t in valid}
 
 
 def strip_tags(text: str) -> str:
-    out = re.sub(r"\s{2,}", " ", TAG_RE.sub("", text))
-    return re.sub(r"\s+([.,;:!?])", r"\1", out).strip()
+    out = re.sub(r"\s{2,}", " ", _drop_tags(text))
+    out = re.sub(r"\s+([.,;:!?])", r"\1", out)
+    out = re.sub(r"([,;])(?:\s*[,;])+", r"\1", out)
+    return re.sub(r",\s*([.!?])", r"\1", out).strip()
 
 
 def find_topic(db: Session, keyword: str) -> Optional[Topic]:
