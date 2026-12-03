@@ -12,7 +12,7 @@ from app.providers.registry import all_providers, provider_status
 
 router = APIRouter(prefix="/api/v2", tags=["social"])
 
-SOCIAL = ("hackernews", "stackexchange", "lobsters", "producthunt", "mastodon", "bluesky", "reddit", "youtube")
+SOCIAL = ("hackernews", "devto", "stackexchange", "lobsters", "producthunt", "mastodon", "bluesky", "reddit", "youtube")
 RANGES = {"24h": 1, "7d": 7, "30d": 30, "90d": 90, "12m": 365}
 
 

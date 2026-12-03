@@ -6,6 +6,7 @@
 | hackernews | Algolia HN API, front page | points (measured) | 30m | Link + discussion URL in `extra`. |
 | stackexchange | API 2.3 `questions?sort=hot`, no key | score (measured) | 2h | stackoverflow, superuser, serverfault. 300 req/day/IP limit; we use ~3 per run. |
 | lobsters | `hottest.json` | score (measured) | 1h | |
+| devto | `dev.to/api/articles` top (1d) + rising | reactions (measured) | 1h | no key; title, counts, tags, link only |
 | producthunt | Atom feed | launches (measured, count of 1) | 3h | Feed has no votes, so no popularity score is claimed. |
 | mastodon | mastodon.social `/api/v1/trends/tags` | uses/day (measured) | 2h | Instance-wide, not network-wide. |
 | bluesky | public AppView `getTrendingTopics` | rank (measured, lower is better) | 2h | No volume published. |

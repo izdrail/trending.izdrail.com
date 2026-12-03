@@ -12,7 +12,7 @@ from app.services import trends_query as tq
 from app.db.models import QuestionRow, SignalRow
 from sqlalchemy import func
 
-SOCIAL = ("hackernews", "stackexchange", "lobsters", "producthunt", "mastodon", "bluesky", "reddit", "youtube")
+SOCIAL = ("hackernews", "devto", "stackexchange", "lobsters", "producthunt", "mastodon", "bluesky", "reddit", "youtube")
 
 router = APIRouter(prefix="/api/v2", tags=["v2"])
 

@@ -145,3 +145,27 @@ def test_reddit_partial_failure_keeps_data_and_total_failure_raises():
     c2.http.retries = 0
     with pytest.raises(RuntimeError):
         run(get_provider("reddit").collect(c2))
+
+
+def test_devto_merges_top_and_rising_and_keeps_link_only():
+    seen = []
+
+    def h(req):
+        seen.append(dict(req.url.params))
+        if req.url.params.get("state") == "rising":
+            return httpx.Response(200, json=[
+                {"id": 1, "title": "Both lists", "url": "https://dev.to/a/1", "public_reactions_count": 10, "tag_list": ["ai"]},
+                {"id": 2, "title": "Only rising", "url": "https://dev.to/a/2", "public_reactions_count": 3,
+                 "tag_list": "go, web", "body_markdown": "SECRET BODY"}])
+        return httpx.Response(200, json=[
+            {"id": 1, "title": "Both lists", "url": "https://dev.to/a/1", "public_reactions_count": 10, "tag_list": ["ai"],
+             "comments_count": 4}, {"id": 3, "title": "", "url": "x"}])
+
+    r = run(get_provider("devto").collect(ctx(h)))
+    by = {s.keyword: s for s in r.signals}
+    assert set(by) == {"Both lists", "Only rising"}
+    assert by["Both lists"].metric_type == MetricType.MEASURED and by["Both lists"].extra["feeds"] == ["top", "rising"]
+    assert by["Only rising"].extra["tags"] == ["go", "web"]
+    assert "SECRET BODY" not in str(by["Only rising"].extra)
+    assert {"top": "1", "per_page": "30"} in seen
+    assert provider_status(get_provider("devto")) == ProviderStatus.AVAILABLE
