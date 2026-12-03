@@ -12,6 +12,7 @@ from typing import Dict, List, Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.ai.config import ai_settings
 from app.ai.client import OllamaClient
 from app.ai.generate import grounded_text
 from app.ai.grounding import Evidence, Fact
@@ -147,7 +148,8 @@ async def ask(db: Session, message: str, client: Optional[OllamaClient] = None, 
     res = await grounded_text(
         ev, f"Answer the user's question in at most 4 sentences using only the evidence. Cite tags like [T1]. "
             f"Copy numbers exactly. Growth and scores are derived values, say so. Question: {message[:500]}\n"
-            "If the evidence does not answer part of it, say you have no data for that part.", client, det)
+            "If the evidence does not answer part of it, say you have no data for that part.", client, det,
+        model=ai_settings.ask_model)
     return {**base, "answer": res["text"], "has_data": True, "items": items, "sources": res["sources"],
             "llm_status": res["llm_status"], "deterministic_answer": det,
             "basis": "stored rows only; scores and growth are derived, not search volumes"}

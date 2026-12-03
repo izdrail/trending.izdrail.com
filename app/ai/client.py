@@ -39,8 +39,8 @@ class OllamaClient:
         self._cache: Dict[str, tuple] = {}
         self._max_cache = max_cache
 
-    def _key(self, messages: List[dict], json_mode: bool, temperature: float) -> str:
-        raw = json.dumps([self.model, messages, json_mode, temperature], sort_keys=True)
+    def _key(self, messages: List[dict], json_mode: bool, temperature: float, model: Optional[str] = None) -> str:
+        raw = json.dumps([model or self.model, messages, json_mode, temperature], sort_keys=True)
         return hashlib.sha256(raw.encode()).hexdigest()
 
     def _cache_get(self, key: str) -> Optional[str]:
@@ -58,16 +58,16 @@ class OllamaClient:
         self._cache[key] = (time.monotonic() + self.cache_ttl, value)
 
     async def chat(self, system: str, user: str, json_mode: bool = False, temperature: float = 0.1,
-                   num_predict: int = 700) -> str:
+                   num_predict: int = 700, model: Optional[str] = None) -> str:
         if not ai_settings.enabled:
             raise AIUnavailable("AI is disabled (AI_ENABLED=false)")
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-        key = self._key(messages, json_mode, temperature)
+        key = self._key(messages, json_mode, temperature, model)
         cached = self._cache_get(key)
         if cached is not None:
             return cached
         body: Dict[str, Any] = {
-            "model": self.model, "messages": messages, "stream": False, "think": False,
+            "model": model or self.model, "messages": messages, "stream": False, "think": False,
             "options": {"temperature": temperature, "num_predict": num_predict},
         }
         if json_mode:

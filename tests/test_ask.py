@@ -83,3 +83,20 @@ def test_ask_falls_back_when_model_leaks_reasoning(db):
     r = asyncio.run(ask.ask(db, "what is trending in gaming this week", Thinker()))
     assert "We are given" not in r["answer"] and r["answer"] == r["deterministic_answer"]
     assert r["llm_status"].startswith("rejected")
+
+
+def test_ask_uses_configurable_non_thinking_model(db, monkeypatch):
+    seed(db)
+    monkeypatch.setenv("AI_ASK_MODEL", "gemma3:4b")
+    seen = {}
+
+    class Ok:
+        model = "qwen3:4b"
+
+        async def chat(self, *a, **k):
+            seen.update(k)
+            return "Zig 1.0 released leads gaming [S1]."
+
+    r = asyncio.run(ask.ask(db, "what is trending in gaming this week", Ok()))
+    assert seen["model"] == "gemma3:4b"
+    assert r["llm_status"] == "ok" or r["llm_status"].startswith("rejected")

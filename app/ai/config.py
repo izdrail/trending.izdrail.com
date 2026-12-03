@@ -17,6 +17,11 @@ class AISettings:
         return os.getenv("AI_MODEL", "qwen3:4b")
 
     @property
+    def ask_model(self) -> str:
+        # qwen3 ignores think:false on this relay and answers with reasoning text; Ask uses a non-thinking model.
+        return os.getenv("AI_ASK_MODEL", "gemma3:4b")
+
+    @property
     def timeout(self) -> float:
         return float(os.getenv("AI_TIMEOUT_SECONDS", "90"))
 

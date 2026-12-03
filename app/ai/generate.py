@@ -43,12 +43,12 @@ def looks_like_reasoning(text: str) -> bool:
 
 
 async def grounded_text(evidence: Evidence, instruction: str, client: Optional[OllamaClient] = None,
-                        fallback: Optional[str] = None, num_predict: int = 500) -> dict:
+                        fallback: Optional[str] = None, num_predict: int = 500, model: Optional[str] = None) -> dict:
     """Returns {text, sources, grounded, llm_status}. Falls back to `fallback` (built from rows) on any failure."""
     client = client or get_client()
     prompt = f"EVIDENCE:\n{evidence.render()}\n\nTASK: {instruction}"
     try:
-        raw = await client.chat(SYSTEM, prompt, num_predict=num_predict)
+        raw = await client.chat(SYSTEM, prompt, num_predict=num_predict, **({"model": model} if model else {}))
     except AIUnavailable as e:
         return {"text": fallback, "sources": evidence.sources(), "grounded": True, "llm_status": f"unavailable: {e}"}
     if looks_like_reasoning(raw):

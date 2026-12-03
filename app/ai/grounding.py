@@ -107,7 +107,8 @@ def cited_tags(answer: str, evidence: Evidence) -> Set[str]:
 
 
 def strip_tags(text: str) -> str:
-    return re.sub(r"\s{2,}", " ", TAG_RE.sub("", text)).strip()
+    out = re.sub(r"\s{2,}", " ", TAG_RE.sub("", text))
+    return re.sub(r"\s+([.,;:!?])", r"\1", out).strip()
 
 
 def find_topic(db: Session, keyword: str) -> Optional[Topic]:
