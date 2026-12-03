@@ -8,7 +8,7 @@ LEGACY = [
     ("GET", "/api/v1/related_queries"), ("GET", "/api/v1/related_topics"), ("GET", "/api/v1/analyze_trends"),
     ("GET", "/api/v1/trending_now"), ("GET", "/api/v1/trending_now_by_rss"),
     ("GET", "/api/v1/trending_now_news_by_ids"), ("GET", "/api/v1/trending_now_showcase_timeline"),
-    ("GET", "/ui"), ("GET", "/api/v1/categories"), ("GET", "/api/v1/geo"), ("GET", "/api/v1/history"),
+    ("GET", "/api/v1/categories"), ("GET", "/api/v1/geo"), ("GET", "/api/v1/history"),
     ("POST", "/api/v1/export"), ("GET", "/api/v1/export/{export_id}"),
     ("POST", "/api/v1/comparisons"), ("GET", "/api/v1/comparisons"), ("GET", "/api/v1/comparisons/{comparison_id}"),
     ("DELETE", "/api/v1/comparisons/{comparison_id}"), ("PUT", "/api/v1/comparisons/{comparison_id}"),

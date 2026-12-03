@@ -6,20 +6,11 @@ router = APIRouter()
 
 @router.get("/", include_in_schema=False)
 def read_root():
-    """Serve the SPA when built, else the old static UI"""
+    """The SPA is the only UI."""
     from app.spa import spa_index
-    ui_file = spa_index() if spa_index().exists() else static_dir / "index.html"
-
-    if not ui_file.exists():
-        return JSONResponse(
-            status_code=404,
-            content={
-                "error": "UI file not found",
-                "message": "Please create static/index.html file."
-            }
-        )
-
-    return FileResponse(ui_file)
+    if not spa_index().exists():
+        return JSONResponse(status_code=404, content={"error": "UI not built", "message": "web/dist is missing."})
+    return FileResponse(spa_index())
 
 @router.get("/api/v1/version")
 @version(1)

@@ -9,13 +9,9 @@ Vue 3 + Vite + TypeScript + Pinia + Tailwind + ECharts. Owns tickets #4-#7.
   development and screenshots. Shows a permanent amber "FIXTURE MODE" banner.
   Never deploy a fixtures build.
 
-## Deploy notes for lane A (Dockerfile + factory.py are lane A files)
-1. Multi-stage Dockerfile: `node:22` stage runs `npm ci && npm run build` in `web/`,
-   then copy `web/dist` into the runtime image at `/app/web/dist`.
-2. Serve the SPA: mount `web/dist` assets and return `web/dist/index.html` for `/`
-   and any non-`/api`, non-`/legacy`, non-`/static`, non-`/docs` path (history mode).
-3. Move the current `static/index.html` dashboard to `/legacy/` (old UI stays until
-   parity, per Stefan's decision). The SPA links to `/legacy/` and `/docs`.
+## Serving
+The API image copies `web/dist` to `/app/web/dist`; FastAPI (`app/spa.py`) serves it at `/` with history-mode
+fallback. The old static dashboard has been removed; the SPA is the only UI.
 
 ## Contract
 All shapes come from `docs/api-contract.md` (frozen). `src/api/types.ts` mirrors it;

@@ -28,12 +28,6 @@ const NAV = [
         </router-link>
       </nav>
       <div class="border-t border-white/10 pt-3 px-2 space-y-1">
-        <a href="/legacy/" class="nav-link">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          Legacy UI
-        </a>
         <a href="/docs" class="nav-link">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-6m4 6V7m4 10v-3M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z" />
@@ -56,7 +50,6 @@ const NAV = [
             :class="route.name === item.name ? 'bg-payflo-purple/30 text-white' : 'text-white/50'">
             {{ item.label }}
           </router-link>
-          <a href="/legacy/" class="px-2 py-1 text-xs font-bold rounded-lg whitespace-nowrap text-white/50">Legacy</a>
         </nav>
       </header>
       <FilterBar />

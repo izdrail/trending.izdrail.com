@@ -1,11 +1,11 @@
-"""Serve the Vue SPA (web/dist) at / with history-mode fallback; the old UI lives at /legacy until parity."""
+"""Serve the Vue SPA (web/dist) at / with history-mode fallback; it is the only UI."""
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 DIST = Path("web/dist")
-RESERVED = ("api", "legacy", "static", "docs", "redoc", "openapi.json", "healthz", "ui")
+RESERVED = ("api", "static", "docs", "redoc", "openapi.json", "healthz")
 
 
 def spa_index() -> Path:
@@ -13,18 +13,6 @@ def spa_index() -> Path:
 
 
 def register(app: FastAPI) -> None:
-    legacy = Path("static/index.html")
-
-    @app.get("/legacy", include_in_schema=False)
-    def legacy_redirect():
-        return RedirectResponse("/legacy/")
-
-    @app.get("/legacy/", include_in_schema=False)
-    def legacy_ui():
-        if not legacy.exists():
-            return JSONResponse(status_code=404, content={"error": "legacy UI not found"})
-        return FileResponse(legacy)
-
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
         first = path.split("/", 1)[0]

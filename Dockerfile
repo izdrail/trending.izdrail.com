@@ -17,7 +17,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY main.py ./
 COPY app ./app
-COPY static ./static
 COPY --from=web /web/dist ./web/dist
 
 # History lives on the /data volume (Coolify persistent storage) and survives redeploys.

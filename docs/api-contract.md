@@ -93,7 +93,7 @@ Register a new router in `app/factory.py` (one-line change; lane A merges, or th
 
 ## 6. Process rules (from Stefan)
 Work on main, logical commits, `Fixes #N`, tests green before push, no branches/PR stacks, no tags, no paid APIs, no invented data in UI (empty states instead), real screenshots for UI work, deploy to Coolify only when green and verified.
-Decisions: Reddit = link + title + score via RSS only. YouTube via free API key in Coolify env. Vue 3 frontend, old UI at `/legacy`. AI = Ollama at ai.izdrail.com only.
+Decisions: Reddit = link + title + score via RSS only. YouTube via free API key in Coolify env. Vue 3 frontend, the old UI was removed (Stefan, 13:44); the SPA is the only UI. AI = Ollama at ai.izdrail.com only.
 
 ## 7. Implemented by lane A (T23), live now
 `GET /api/v2/{categories,geos,trending,rising,declining,compare}`, `GET /api/v2/keyword/{kw}`, `GET /api/v2/keyword/{kw}/history`.

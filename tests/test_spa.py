@@ -15,6 +15,6 @@ def test_spa_serving(tmp_path, monkeypatch):
     assert c.get("/assets/missing.js").status_code == 404   # no index.html for missing assets
     assert c.get("/api/v2/nope").status_code == 404
     assert c.get("/healthz").json() == {"ok": True}
-    assert c.get("/legacy/").status_code == 200 and "SPA" not in c.get("/legacy/").text
+    assert c.get("/ui").status_code == 200 and "SPA" in c.get("/ui").text  # SPA route, old UI is gone
     assert c.get("/%2e%2e/%2e%2e/etc/passwd").status_code in (404, 200)
     assert "root:" not in c.get("/..%2f..%2fetc/passwd").text

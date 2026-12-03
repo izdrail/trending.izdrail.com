@@ -113,23 +113,3 @@ async def trending_now_showcase_timeline_v1(
     except Exception as e:
         logger.exception("trending_now_showcase_timeline_v1 failed")
         raise upstream_error(e)
-
-@router.get("/ui")
-@version(1)
-async def get_ui():
-    """Serve the meme scraper UI from static files"""
-    ui_file = static_dir / "index.html"
-
-    if not ui_file.exists():
-        return JSONResponse(
-            status_code=404,
-            content={
-                "error": "UI file not found",
-                "message": "Please create static/index.html file. See the documentation for the HTML template."
-            }
-        )
-
-    return FileResponse(ui_file)
-
-
-
