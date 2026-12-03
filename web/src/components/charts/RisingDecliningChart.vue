@@ -16,8 +16,11 @@ const option = computed<EChartsCoreOption>(() => {
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v) => `${Number(v) > 0 ? '+' : ''}${v}%` },
     grid: { left: 8, right: 40, top: 8, bottom: 8, containLabel: true },
     xAxis: {
-      type: 'value',
-      axisLabel: { color: 'rgba(255,255,255,0.45)', formatter: '{value}%' },
+      type: 'value', splitNumber: 4,
+      axisLabel: {
+        color: 'rgba(255,255,255,0.45)', formatter: '{value}',
+        hideOverlap: true, fontSize: 10,
+      },
       splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
     },
     yAxis: {
