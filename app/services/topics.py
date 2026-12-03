@@ -27,6 +27,9 @@ def get_or_create_topic(db: Session, keyword: str, category: Optional[str] = Non
     norm = normalize_keyword(keyword)
     if not norm:
         raise ValueError("empty keyword")
+    if not category:
+        from app.services.categorize import infer_category
+        category = infer_category(keyword)
     alias = db.query(TopicAlias).filter(TopicAlias.alias == norm).first()
     topic = db.get(Topic, alias.topic_id) if alias else None
     if topic is None:
@@ -43,3 +46,16 @@ def get_or_create_topic(db: Session, keyword: str, category: Optional[str] = Non
     if now > topic.last_seen_at:
         topic.last_seen_at = now
     return topic
+
+
+def backfill_categories(db: Session, limit: int = 2000) -> int:
+    """Give already stored uncategorised topics an inferred category (deterministic, whole-word rules)."""
+    from app.services.categorize import infer_category
+    n = 0
+    for t in db.query(Topic).filter(Topic.category.is_(None)).order_by(Topic.last_seen_at.desc()).limit(limit):
+        c = infer_category(t.name)
+        if c:
+            t.category = c
+            n += 1
+    db.commit()
+    return n

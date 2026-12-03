@@ -81,6 +81,18 @@ def _topic_series(norm: Dict[Tuple[int, datetime], List[float]]) -> Dict[int, Li
     return s
 
 
+MIN_BASELINE = 0.05   # previous-period mean (0..1, share of the provider's peak) needed for a growth % to count
+MIN_POINTS = 3
+
+
+def _credible(vals: List[float]) -> bool:
+    n = len(vals)
+    if n < MIN_POINTS:
+        return False
+    w = max(1, n // 2)
+    return scoring.mean(vals[-2 * w:-w]) >= MIN_BASELINE
+
+
 def ranked_topics(db: Session, range_: str = "7d", geo: Optional[str] = None, category: Optional[str] = None,
                   kind: str = "trending", limit: int = 20, now: Optional[datetime] = None) -> List[dict]:
     """kind: trending (score) | rising (growth desc) | declining (growth asc)."""
@@ -101,6 +113,8 @@ def ranked_topics(db: Session, range_: str = "7d", geo: Optional[str] = None, ca
         latest_bucket = pts[-1][0]
         latest_vals = norm[(tid, latest_bucket)]
         g = scoring.growth_pct(vals)
+        if g is not None and kind in ("rising", "declining") and not _credible(vals):
+            g = None  # tiny or too-short baseline: a huge % off almost nothing is noise, not a mover
         z = scoring.zscore(vals)
         t = topics[tid]
         items.append({

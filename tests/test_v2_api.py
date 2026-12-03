@@ -117,3 +117,21 @@ def test_scores_differ_presence_only_metrics_rank_inverted_and_news_volume_witho
     c = TestClient(create_app())
     r = c.get("/api/v2/news/volume?range=7d")
     assert r.status_code == 200 and "points" in r.json()["data"] and "series" in r.json()["data"]
+
+
+def test_rising_ignores_tiny_baseline_and_too_short_series(db):
+    from datetime import datetime, timedelta
+    from app.db.repository import save_result
+    from app.providers.dto import CollectionResult, MetricType, Signal
+    from app.services import trends_query as tq
+    from app.services.rollup import rollup_recent
+    now = datetime.utcnow()
+
+    def series(kw, vals):
+        return [Signal(provider="p", keyword=kw, metric_name="m", metric_type=MetricType.MEASURED, value=v,
+                       captured_at=now - timedelta(days=len(vals) - 1 - i)) for i, v in enumerate(vals)]
+    sigs = series("Real mover", [50, 50, 50, 100, 100, 100]) + series("Noise", [0.01, 0.01, 0.01, 100, 100, 100]) + series("Short", [1, 100])
+    save_result(db, CollectionResult(signals=sigs))
+    rollup_recent(db, now)
+    names = [i["topic"] for i in tq.ranked_topics(db, "7d", None, None, "rising", 20)]
+    assert "Real mover" in names and "Noise" not in names and "Short" not in names

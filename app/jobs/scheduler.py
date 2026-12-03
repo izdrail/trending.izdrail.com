@@ -144,8 +144,10 @@ class Scheduler:
         db = self._session_factory()
         try:
             rollup_recent(db, now)
+            from app.services.topics import backfill_categories
+            backfill_categories(db)
         except Exception:
-            logger.exception("rollup failed")
+            logger.exception("rollup/categorise failed")
         finally:
             db.close()
 
