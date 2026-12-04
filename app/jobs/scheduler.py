@@ -16,6 +16,7 @@ from app.db.models import ProviderRun
 from app.db.repository import save_result
 from app.providers.base import CollectContext, Provider, ProviderStatus
 from app.providers.http import HttpClient
+from app.core.redact import redact
 from app.providers.registry import all_providers, get_provider, provider_status
 
 MAX_BACKOFF_FACTOR = 8
@@ -100,7 +101,7 @@ class Scheduler:
                 logger.info("provider %s ok: %s", name, counts)
             except Exception as e:  # recorded, never crashes the loop
                 db.rollback()
-                run.status, run.error = "failed", f"{type(e).__name__}: {e}"[:1000]
+                run.status, run.error = "failed", redact(f"{type(e).__name__}: {e}")[:1000]
                 logger.warning("provider %s failed: %s", name, run.error)
             finally:
                 run.finished_at = datetime.utcnow()

@@ -10,6 +10,7 @@ import httpx
 
 from app.core.config import settings
 from app.core.logging import logger
+from app.core.redact import redact
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 
@@ -71,18 +72,18 @@ class HttpClient:
                 if r.status_code in RETRY_STATUS and attempt < self.retries:
                     retry_after = r.headers.get("retry-after")
                     delay = float(retry_after) if retry_after and retry_after.isdigit() else self.backoff * (2 ** attempt)
-                    logger.warning("GET %s -> %s, retry in %.1fs", url, r.status_code, delay)
+                    logger.warning("GET %s -> %s, retry in %.1fs", redact(url), r.status_code, delay)
                     await self._sleep(delay + random.uniform(0, 0.25))
                     continue
                 if r.status_code >= 400:
-                    raise HttpError(f"GET {url} -> {r.status_code}", r.status_code)
+                    raise HttpError(f"GET {redact(url)} -> {r.status_code}", r.status_code)
                 return r
             except httpx.TransportError as e:
                 last = e
                 if attempt < self.retries:
                     await self._sleep(self.backoff * (2 ** attempt))
                     continue
-        raise HttpError(f"GET {url} failed: {last}")
+        raise HttpError(f"GET {redact(url)} failed: {redact(last)}")
 
     async def get_json(self, url: str, **kw) -> Any:
         return (await self.get(url, **kw)).json()

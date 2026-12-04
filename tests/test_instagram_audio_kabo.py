@@ -70,6 +70,8 @@ def test_stale_or_changed_layout_is_refused(monkeypatch):
 def test_provider_status_off_by_default():
     p = get_provider(ig.PROVIDER_AUDIO_KABO)
     assert p.status({}) == ProviderStatus.UNAVAILABLE and p.status({"INSTAGRAM_AUDIO_KABO_ENABLED": "1"}) == ProviderStatus.AVAILABLE
+    for off in ("false", "0", "no"):
+        assert p.status({"INSTAGRAM_AUDIO_KABO_ENABLED": off}) != ProviderStatus.AVAILABLE
 
 
 def _handler(robots, hits):

@@ -17,8 +17,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 from urllib.robotparser import RobotFileParser
 
-from app.core.instagram import PROVIDER_AUDIO_KABO
-from app.providers.base import Capabilities, CollectContext, Provider
+from app.core.instagram import PROVIDER_AUDIO_KABO, flag_on
+from app.providers.base import Capabilities, CollectContext, Provider, ProviderStatus
 from app.providers.dto import CollectionResult, MetricType, Signal
 from app.providers.http import HttpError
 from app.providers.registry import register
@@ -162,6 +162,11 @@ class InstagramAudioKaboProvider(Provider):
     terms_note = ("Third-party observed sample from kabo.sh (public page, robots.txt honoured, no sign-in content). "
                   "Rows 1 to 5: Reels using the sound, 24h growth, top-reel views, like rate, all labelled estimate. "
                   "Ranks 1 to 20: names and rank history only. Not Instagram's own chart.")
+
+    def status(self, env, enabled: bool = True):
+        if not flag_on(env.get("INSTAGRAM_AUDIO_KABO_ENABLED")):
+            return ProviderStatus.UNAVAILABLE if enabled else ProviderStatus.DISABLED
+        return super().status({**env, "INSTAGRAM_AUDIO_KABO_ENABLED": "1"}, enabled)
 
     async def collect(self, ctx: CollectContext) -> CollectionResult:
         if not await robots_allows(ctx.http):
