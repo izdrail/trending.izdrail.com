@@ -66,3 +66,44 @@ def test_titles_sources_endpoint(db):
         assert r.status_code == 200
         data = r.json()["data"]
         assert data[0]["source"] == "BBC" and data[0]["articles"] == 2
+
+
+def seed_empty_cat(db):
+    db.add_all([
+        ArticleRow(url="https://a.test/4", provider="gdelt", title="Delta story", source="CNN",
+                   category=None, keyword="d", published_at=NOW - timedelta(hours=4)),
+        ArticleRow(url="https://a.test/5", provider="gdelt", title="Eps story", source="CNN",
+                   category="", keyword="e", published_at=NOW - timedelta(hours=5)),
+    ])
+    db.commit()
+
+
+def test_category_sort_empty_last_and_filter(db):
+    from app.services.news import title_categories
+    seed(db)
+    seed_empty_cat(db)
+    for direction in ("asc", "desc"):
+        _, items = list_titles(db, sort="category", direction=direction)
+        cats = [i["category"] for i in items]
+        assert cats[:3] and all(c for c in cats[:3]), cats
+        assert not any(cats[3:]) and len(cats) == 5
+    _, items = list_titles(db, sort="category", direction="asc")
+    assert [i["category"] for i in items[:3]] == ["sports", "technology", "technology"]
+    total, items = list_titles(db, category="technology")
+    assert total == 2 and {i["category"] for i in items} == {"technology"}
+    assert title_categories(db)[0] == {"category": "technology", "articles": 2}
+
+
+def test_offset_paging_is_stable(db):
+    seed(db)
+    seed_empty_cat(db)
+    seen = []
+    for off in (0, 2, 4):
+        _, items = list_titles(db, sort="category", direction="asc", limit=2, offset=off)
+        seen += [i["id"] for i in items]
+    assert len(seen) == 5 and len(set(seen)) == 5
+    with client() as c:
+        r = c.get("/api/v2/news/titles/categories")
+        assert r.status_code == 200 and r.json()["data"][0]["category"] == "technology"
+        r = c.get("/api/v2/news/titles?category=sports")
+        assert r.json()["data"]["total"] == 1

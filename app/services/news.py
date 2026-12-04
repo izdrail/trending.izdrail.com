@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.categories import CATEGORIES
@@ -122,18 +122,31 @@ TITLE_SORTS = {
 
 
 def list_titles(db: Session, q=None, source=None, sort: str = "published", direction: str = "desc",
-                limit: int = 100, offset: int = 0):
-    # Raw stored titles (no dedupe/cluster) for the Titles table: sortable columns, source filter.
+                limit: int = 100, offset: int = 0, category=None):
+    # Raw stored titles (no dedupe/cluster) for the Titles table: sortable columns, source + category
+    # filters, offset paging. Empty values sort last in both directions; id is the stable tie-break
+    # so pages never overlap or skip rows while scrolling.
     qry = db.query(ArticleRow)
     if q:
         qry = qry.filter(ArticleRow.title.ilike(f"%{q}%"))
     if source:
         qry = qry.filter(ArticleRow.source == source)
+    if category:
+        qry = qry.filter(ArticleRow.category == category)
     total = qry.count()
     col = TITLE_SORTS.get(sort, ArticleRow.published_at)
     order = col.asc() if direction == "asc" else col.desc()
-    rows = qry.order_by(order).offset(offset).limit(limit).all()
+    empty_last = case((col.is_(None), 1), (col == "", 1), else_=0) if sort != "published" else case((col.is_(None), 1), else_=0)
+    rows = qry.order_by(empty_last, order, ArticleRow.id.desc()).offset(offset).limit(limit).all()
     return total, [_item(r, [r]) for r in rows]
+
+
+def title_categories(db: Session):
+    rows = (db.query(ArticleRow.category, func.count(ArticleRow.id))
+            .filter(ArticleRow.category.isnot(None), ArticleRow.category != "")
+            .group_by(ArticleRow.category)
+            .order_by(func.count(ArticleRow.id).desc(), ArticleRow.category).all())
+    return [{"category": c, "articles": n} for c, n in rows]
 
 
 def title_sources(db: Session, limit: int = 500):
