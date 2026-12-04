@@ -46,3 +46,4 @@ Third-party weekly sample (https://ignix.social/trends/hashtags/instagram and 13
 
 ## Analytics (U2, `app/services/instagram_analytics.py`)
 Pure functions over (time, value) series, all labelled derived: `growth` (delta, pct, per hour; pct is None below a base of 1), `acceleration` (needs 3 points), `zscore` (needs 5 points and a non-flat history), `momentum` (needs 2 windows), `rank_movement`, `emerging_score` (Poisson-style lift, needs 4 points and 5 recent mentions). Each returns None, never 0, when the data cannot support a number, and reports `n`.
+Guards: NaN/inf and None are dropped; naive and aware timestamps are normalised to UTC; rates need a gap of at least 15 minutes; z-score returns None for a flat history (relative epsilon); `emerging_score` returns None for flat or falling series and assumes evenly spaced buckets (halves are by point count, spacing is not normalised).

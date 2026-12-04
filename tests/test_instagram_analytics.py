@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from app.services import instagram_analytics as a
 
@@ -50,3 +50,29 @@ def test_emerging_needs_volume_and_lift():
     hot = a.emerging_score(s(0, 1, 6, 9))
     steady = a.emerging_score(s(8, 9, 8, 9))
     assert hot["score"] > 3 > abs(steady["score"]) and hot["metric_type"] == "derived"
+
+
+def test_non_finite_values_dropped():
+    nan, inf = float("nan"), float("inf")
+    assert a.growth(s(10, nan, 20))["delta"] == 10 and a.growth(s(nan, inf)) is None
+    assert a.zscore(s(1, 2, nan, 3, 4, inf)) is None  # only 4 finite points
+
+
+def test_float_noise_flat_history_has_no_zscore():
+    assert a.zscore(s(0.1 + 0.2, 0.3, 0.30000000000000004, 0.3, 5)) is None
+
+
+def test_short_gap_gives_no_rate():
+    t = [(T0, 0.0), (T0 + timedelta(seconds=1), 1.0)]
+    g = a.growth(t)
+    assert g["delta"] == 1 and g["per_hour"] is None
+    assert a.acceleration([(T0, 0), (T0 + timedelta(seconds=1), 1), (T0 + timedelta(seconds=2), 3)]) is None
+
+
+def test_mixed_naive_and_aware_datetimes():
+    pts = [(T0, 10.0), (T0.replace(tzinfo=timezone.utc) + timedelta(days=1), 20.0)]
+    assert a.growth(pts)["pct"] == 100.0
+
+
+def test_falling_series_is_not_emerging():
+    assert a.emerging_score(s(9, 8, 6, 5)) is None
