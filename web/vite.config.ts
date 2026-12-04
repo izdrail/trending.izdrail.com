@@ -7,7 +7,10 @@ export default defineConfig({
   define: { __DATA_MODE__: JSON.stringify(dataMode) },
   resolve: {
     alias: dataMode === 'live'
-      ? [{ find: /\.\/fixtures$/, replacement: './fixtures.noop' }]
+      ? [
+          { find: /\.\/fixtures$/, replacement: './fixtures.noop' },
+          { find: /\.\/instagram-fixtures$/, replacement: './instagram-fixtures.noop' },
+        ]
       : [],
   },
   plugins: [vue()],
