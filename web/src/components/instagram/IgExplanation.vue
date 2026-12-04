@@ -34,7 +34,7 @@ function fmtTime(isoDate?: string): string {
 
     <template v-else-if="explanation.data">
       <div v-if="explanation.data.state === 'insufficient_data'" class="text-sm text-white/40">
-        Not enough reliable data for an explanation yet<span v-if="explanation.data.reason">: {{ explanation.data.reason }}</span>.
+        Not enough reliable data for an explanation yet<template v-if="explanation.data.reason">: {{ explanation.data.reason }}</template><template v-else>.</template>
       </div>
       <template v-else-if="explanation.data.text">
         <p class="text-sm text-white/75 leading-relaxed">{{ explanation.data.text }}</p>
