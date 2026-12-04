@@ -5,7 +5,7 @@
 // unavailable metrics and needs_credentials sections render as honest empty states.
 import { api, qs } from './client';
 import {
-  FIX_IG_STATUS, FIX_IG_OVERVIEW, FIX_IG_AUDIO, FIX_IG_HASHTAGS, FIX_IG_REELS, FIX_IG_TOPICS,
+  FIX_IG_STATUS, FIX_IG_OVERVIEW, FIX_IG_AUDIO, FIX_IG_HASHTAGS,
   igAudioDetailFixture, igHashtagDetailFixture, igSnapshotDatesFixture, igSnapshotFixture,
   igExplanationFixture,
 } from './instagram-fixtures';
@@ -82,45 +82,10 @@ export interface IgHashtagItem {
   weekly_growth: IgGrowth;
   category_rank: IgMetric;
   size_bucket: string;
-  sampled_posts_per_hour: IgMetric;
 }
 
 export interface IgHashtagDetail extends IgHashtagItem {
   series: { total: IgPoint[]; rank: IgPoint[] };
-  /** Meta sample block when present; the API sends an unavailable metric until Meta is configured. */
-  sample?: {
-    posts_per_hour?: IgMetric;
-    engagement_mean?: IgMetric;
-    video_share?: IgMetric;
-  } | null;
-  /** Why the sample block is absent (from the API's unavailable `sample` metric). */
-  sample_reason?: string | null;
-}
-
-export interface IgReelAgg {
-  hashtag: string;
-  polled_at?: string | null;
-  sample_size: IgMetric;
-  reel_count: IgMetric;
-  reel_share: IgMetric;
-  likes_mean: IgMetric;
-  comments_mean: IgMetric;
-  engagement_mean: IgMetric;
-  like_velocity: IgMetric;
-  /** Always unavailable for public media (see the API's `unavailable` block). */
-  views?: IgMetric;
-  engagement_rate?: IgMetric;
-}
-
-export interface IgTopicItem {
-  term: string;
-  kind: 'keyword' | 'hashtag';
-  score: IgMetric;
-  recent_count: IgMetric;
-  baseline_mean: IgMetric;
-  series: IgPoint[];
-  related_hashtags: string[];
-  explanation_id: string | null;
 }
 
 export interface IgProviderStatus {
@@ -192,11 +157,11 @@ const stripHash = (s: string) => s.replace(/^#+/, '');
 
 /** Detail endpoints return { item, series, snapshots }. Flatten to one object; every nested read is guarded. */
 function flattenDetail(env: IgEnvelope<unknown>, what: string): Record<string, unknown> {
-  const d = (env?.data ?? {}) as { item?: Record<string, unknown> | null; series?: Record<string, unknown>; snapshots?: unknown; sample?: IgMetric };
+  const d = (env?.data ?? {}) as { item?: Record<string, unknown> | null; series?: Record<string, unknown>; snapshots?: unknown};
   if (!d.item) {
     throw new Error(env?.meta?.coverage?.note ?? `No observations for this ${what} in the selected range.`);
   }
-  return { ...d.item, series: d.series ?? {}, snapshots: asArr(d.snapshots), sample: d.sample };
+  return { ...d.item, series: d.series ?? {}, snapshots: asArr(d.snapshots) };
 }
 
 function normalizeAudioDetail(env: IgEnvelope<unknown>): IgAudioDetail {
@@ -208,13 +173,9 @@ function normalizeAudioDetail(env: IgEnvelope<unknown>): IgAudioDetail {
 function normalizeHashtagDetail(env: IgEnvelope<unknown>): IgHashtagDetail {
   const f = flattenDetail(env, 'hashtag');
   const s = (f.series ?? {}) as Record<string, unknown>;
-  const sample = f.sample as (IgMetric & Record<string, unknown>) | null | undefined;
-  const sampleBlock = sample && sample.type !== 'unavailable' && !('reason' in sample && sample.value === null) ? (sample as IgHashtagDetail['sample']) : null;
   return {
     ...(f as unknown as IgHashtagDetail),
     series: { total: asArr(s.total), rank: asArr(s.rank) },
-    sample: sampleBlock,
-    sample_reason: sampleBlock ? null : (sample?.reason ?? null),
   };
 }
 
@@ -261,16 +222,6 @@ export const ig = {
   async hashtagDetail(name: string, p: IgListParams): Promise<IgHashtagDetail> {
     if (IG_DATA_MODE === 'fixtures') return Promise.resolve(normalizeHashtagDetail(igHashtagDetailFixture(name)));
     return normalizeHashtagDetail(await api.get(`${BASE}/hashtags/${encodeURIComponent(stripHash(name))}${qs({ range: p.range })}`));
-  },
-
-  async reels(p: IgListParams): Promise<IgListResult<IgReelAgg>> {
-    if (IG_DATA_MODE === 'fixtures') return Promise.resolve(normalizeList(FIX_IG_REELS));
-    return normalizeList(await api.get(`${BASE}/reels${qs({ ...p })}`));
-  },
-
-  async topics(p: IgListParams): Promise<IgListResult<IgTopicItem>> {
-    if (IG_DATA_MODE === 'fixtures') return Promise.resolve(normalizeList(FIX_IG_TOPICS));
-    return normalizeList(await api.get(`${BASE}/topics${qs({ ...p })}`));
   },
 
   async snapshotDates(section: string): Promise<string[]> {
