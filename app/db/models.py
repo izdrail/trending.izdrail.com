@@ -142,3 +142,77 @@ class AIInsight(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     expires_at = Column(DateTime)
     __table_args__ = (Index("ix_ai_insights_kind_subject", "kind", "subject", "created_at"),)
+
+
+# ---- Instagram trend intelligence (U1). Time series live in signals/snapshots; these hold what signals cannot. ----
+# No caption text and no usernames are stored (hashtag media hides usernames; captions are used transiently).
+
+class IgHashtag(Base):
+    __tablename__ = "ig_hashtags"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(150), nullable=False, unique=True)       # lowercase, no '#'
+    ig_hashtag_id = Column(String(40), unique=True)               # Graph API id, static and global
+    status = Column(String(12), nullable=False, default="candidate")  # watchlist | candidate | retired
+    topic_id = Column(Integer, ForeignKey("topics.id"), index=True)
+    first_seen_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    promoted_at = Column(DateTime)
+    last_polled_at = Column(DateTime)
+    __table_args__ = (Index("ix_ig_hashtags_status", "status"),)
+
+
+class IgMediaObs(Base):
+    """One observation of one sampled public post (re-observed over time, so like/comment velocity is measurable)."""
+    __tablename__ = "ig_media_obs"
+    id = Column(Integer, primary_key=True)
+    ig_media_id = Column(String(40), nullable=False)
+    hashtag_id = Column(Integer, ForeignKey("ig_hashtags.id"), nullable=False)
+    media_type = Column(String(20))                               # VIDEO | IMAGE | CAROUSEL_ALBUM
+    like_count = Column(Integer)                                  # null when the owner hides likes
+    comments_count = Column(Integer)
+    posted_at = Column(DateTime)
+    permalink = Column(String(500))
+    observed_at = Column(DateTime, nullable=False)                # bucketed to the poll hour
+    __table_args__ = (
+        UniqueConstraint("ig_media_id", "hashtag_id", "observed_at", name="uq_ig_media_obs"),
+        Index("ix_ig_media_obs_hashtag_time", "hashtag_id", "observed_at"),
+    )
+
+
+class IgAudio(Base):
+    __tablename__ = "ig_audio"
+    id = Column(Integer, primary_key=True)
+    ig_audio_id = Column(String(60), nullable=False, unique=True)
+    title = Column(String(300))
+    artist = Column(String(300))
+    audio_type = Column(String(20), nullable=False)               # music | original_sound
+    topic_id = Column(Integer, ForeignKey("topics.id"), index=True)
+    first_seen_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class IgAudioRankObs(Base):
+    """Position in Instagram's trending-audio list at a poll time. Usage counts are not exposed by the API."""
+    __tablename__ = "ig_audio_rank_obs"
+    id = Column(Integer, primary_key=True)
+    audio_id = Column(Integer, ForeignKey("ig_audio.id"), nullable=False)
+    audio_type = Column(String(20), nullable=False)
+    rank = Column(Integer, nullable=False)                        # 1 is best
+    observed_at = Column(DateTime, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("audio_id", "audio_type", "observed_at", name="uq_ig_audio_rank_obs"),
+        Index("ix_ig_audio_rank_time", "audio_id", "observed_at"),
+    )
+
+
+class IgTerm(Base):
+    """Keyword/hashtag co-occurrence extracted from sampled captions (the text itself is not kept)."""
+    __tablename__ = "ig_terms"
+    id = Column(Integer, primary_key=True)
+    term = Column(String(150), nullable=False)
+    kind = Column(String(10), nullable=False)                     # keyword | hashtag
+    hashtag_id = Column(Integer, ForeignKey("ig_hashtags.id"), nullable=False)
+    observed_at = Column(DateTime, nullable=False)
+    count = Column(Integer, nullable=False, default=1)
+    __table_args__ = (
+        UniqueConstraint("term", "kind", "hashtag_id", "observed_at", name="uq_ig_term"),
+        Index("ix_ig_terms_term_time", "term", "observed_at"),
+    )
