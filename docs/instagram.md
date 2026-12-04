@@ -22,3 +22,15 @@ Hard limit: 30 unique hashtags per rolling 7 days per IG user, and any `recent_m
 
 ## Data model
 `ig_hashtags`, `ig_media_obs`, `ig_audio`, `ig_audio_rank_obs`, `ig_terms` (see `app/db/models.py`). Time series use the existing `signals` and `snapshots` path with providers `instagram_hashtag` and `instagram_audio` and the metric names in `app/core/instagram.py`. No usernames and no caption text are stored.
+
+## Audio source: kabo.sh (U4b, `instagram_audio_kabo`)
+A third party's observed sample of Instagram's public Reels audio pages, not Instagram's chart and not data we measured.
+Page: https://kabo.sh/tools/trending-instagram-audio (server-rendered; robots.txt allows it; no scraping clause in https://kabo.sh/terms as of 4 Dec 2026; operator DEALISM PTE. LTD.).
+- Cadence: one request per run, every 12 hours, preceded by a robots.txt read (fail closed). The page refreshes about daily; the snapshot time on the page is the `captured_at`, so re-reading the same snapshot inserts nothing. Snapshots older than 72h are refused.
+- Stored: ranks 1 to 20 (names, artists, audio ids from the page's JSON-LD) as `audio_rank` (measured, their ordering); for the open rows 1 to 5 only: `audio_reels_using`, `audio_new_24h`, `audio_top_reel_median_views`, `audio_top_reel_like_rate`, all `estimate`.
+- Never done: rows 6+ show counts with the sound name behind a sign-in. They are not parsed and never matched to names. Cover art (Instagram CDN) is not fetched or stored.
+- Off by default: set `INSTAGRAM_AUDIO_KABO_ENABLED=1` to run it.
+- `ig_audio_rank_obs.source` (`meta` | `kabo`) keeps sources apart; `app/services/instagram_audio.py` normalises both into `ig_audio` / `ig_audio_rank_obs`.
+
+## Merge plan (migrations)
+Migration v2 creates the ig_* tables with `create_all`, which never alters an existing table. `ig_audio_rank_obs.source` was added after v2 was written (U4b). Rule: merge the U1 and U4b PRs before ANY deploy so v2 runs once with the final shape. If U1 is ever deployed alone first, a v3 `ALTER TABLE ig_audio_rank_obs ADD COLUMN source` plus a new unique index becomes mandatory before U4b ships, otherwise `sync_audio` fails.

@@ -42,3 +42,14 @@ UNAVAILABLE = {
     "audio_reel_count": "The Audio API documents no per-audio Reel count.",
     "audio_to_media_link": "Only media_audio_type (music or original sound) is returned on media, not the audio id.",
 }
+
+# ---- Third-party audio source: kabo.sh (U4b). Not Instagram data we measured: a third party's observed sample. ----
+PROVIDER_AUDIO_KABO = "instagram_audio_kabo"
+SOURCE_META = "meta"
+SOURCE_KABO = "kabo"
+METRICS.update({
+    "audio_reels_using": ("estimate", "Reels using the sound, as read by kabo.sh from Instagram's public pages (third-party sample)"),
+    "audio_new_24h": ("estimate", "kabo.sh's reported 24-hour-equivalent increase in Reels using the sound (normalised, clamped at 0)"),
+    "audio_top_reel_median_views": ("estimate", "Median views of the top ~dozen Reels Instagram shows on the sound's page (kabo.sh sample)"),
+    "audio_top_reel_like_rate": ("estimate", "Likes divided by views over those same top Reels, in percent (kabo.sh sample)"),
+})
