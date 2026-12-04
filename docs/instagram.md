@@ -8,14 +8,14 @@ Sources: Meta's official Graph API (needs a Meta app) and two third-party public
 | --- | --- | --- |
 | `INSTAGRAM_AUDIO_KABO_ENABLED` | off | kabo.sh audio collector (1/true/yes/on). Every 12h. |
 | `INSTAGRAM_HASHTAG_IGNIX_ENABLED` | off | ignix.social hashtag collector (1/true/yes/on). Weekly. |
-| `INSTAGRAM_ENABLED` | off | Master flag for the two Meta providers (needs all of the next three) |
+| `INSTAGRAM_ENABLED` | off | Master flag for the two Meta providers (also needs the token and user id) |
 | `IG_ACCESS_TOKEN` | unset | Meta long-lived token. Secret. Never in a URL. |
 | `IG_USER_ID` | unset | Meta professional account id |
 | `IG_WATCHLIST` | empty | Comma separated hashtags to sample (max 30, Meta's limit). The Meta hashtag poll fails without it. |
 | `IG_GRAPH_VERSION` | v21.0 | Optional. Confirm against Meta's current version. |
 | `AI_BASE_URL`, `AI_MODEL` | existing defaults | Explanations use the same local Ollama as the other AI features |
-| `PROVIDERS_DISABLED` | none | Existing kill switch. Add provider names to switch one off without a deploy. |
-The Meta providers stay off without all of the first four Meta values. Kabo and ignix need only their own flag. Secrets go in Coolify env only. No schema change after migration v2.
+| `PROVIDERS_DISABLED`, `PROVIDER_<NAME>_ENABLED` | none | Existing kill switches (comma list of provider names, or one flag per provider set to false). |
+`INSTAGRAM_ENABLED` plus the token and user id is enough to make the Meta hashtag provider available. With an empty `IG_WATCHLIST` it still runs every 2 hours and fails each time (recorded in provider runs), so set `IG_WATCHLIST` before the three others. Any provider can be switched off without code with `PROVIDER_<NAME>_ENABLED=false` (for example `PROVIDER_INSTAGRAM_HASHTAG_ENABLED=false`) or by listing it in `PROVIDERS_DISABLED`. Kabo and ignix need only their own flag. Secrets go in Coolify env only. No schema change after migration v2.
 
 ## What is and is not available
 | Dimension | Source | Label | Notes |
