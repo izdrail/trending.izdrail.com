@@ -49,7 +49,7 @@ def test_emerging_needs_volume_and_lift():
     assert a.emerging_score(s(0, 0, 1, 0)) is None  # recent total too small
     hot = a.emerging_score(s(0, 1, 6, 9))
     steady = a.emerging_score(s(8, 9, 8, 9))
-    assert hot["score"] > 3 > abs(steady["score"]) and hot["metric_type"] == "derived"
+    assert steady is None and hot["score"] > 3 and hot["metric_type"] == "derived"
 
 
 def test_non_finite_values_dropped():
