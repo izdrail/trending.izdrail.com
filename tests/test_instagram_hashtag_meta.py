@@ -188,3 +188,18 @@ def test_sync_handles_duplicate_ids_already_stored_in_a_signal(db):
     from app.providers.dto import CollectionResult
     save_result(db, CollectionResult(signals=sigs))
     assert sync_media(db)["media_obs"] == 5
+
+
+def test_graph_version_default_and_override():
+    seen = []
+
+    def h(req):
+        seen.append(req.url.path)
+        if req.url.path.endswith("/ig_hashtag_search"):
+            return httpx.Response(200, json=FX["search"])
+        return httpx.Response(200, json=FX["page2"])
+    run(get_provider(ig.PROVIDER_HASHTAG).collect(ctx(h, {**ENV, "IG_WATCHLIST": "fitness"})))
+    assert seen[0].startswith("/v25.0/")
+    seen.clear()
+    run(get_provider(ig.PROVIDER_HASHTAG).collect(ctx(h, {**ENV, "IG_WATCHLIST": "fitness", "IG_GRAPH_VERSION": "v26.0"})))
+    assert seen[0].startswith("/v26.0/")

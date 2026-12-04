@@ -32,6 +32,7 @@ class _InstagramBase(Provider):
 
 
 GRAPH = "https://graph.facebook.com"
+GRAPH_VERSION_DEFAULT = "v25.0"   # the version Meta's hashtag-search reference uses; its expiry is July 2028 (v21.0 expires 21 Jan 2027). Override with IG_GRAPH_VERSION.
 MAX_PAGES = 2                       # 2 x 50 posts per hashtag per poll; a capped sample is flagged as a lower bound
 MIN_TERM_COUNT = 2                  # a word seen once is not a term
 MAX_TERMS = 40
@@ -119,7 +120,7 @@ class InstagramHashtagProvider(_InstagramBase):
         tags = self.watchlist(env)
         if not tags:
             raise RuntimeError("IG_WATCHLIST is empty: set up to 30 hashtags to sample")
-        version, user = env.get("IG_GRAPH_VERSION") or "v21.0", env["IG_USER_ID"]
+        version, user = env.get("IG_GRAPH_VERSION") or GRAPH_VERSION_DEFAULT, env["IG_USER_ID"]
         auth = {"Authorization": f"Bearer {env['IG_ACCESS_TOKEN']}"}   # never in the URL: it would reach logs
         at = datetime.utcnow().replace(minute=0, second=0, microsecond=0)
         signals: List[Signal] = []
