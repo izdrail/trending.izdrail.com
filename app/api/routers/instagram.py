@@ -69,13 +69,15 @@ def get_hashtag_detail(name: str, range: str = RANGE, db: Session = Depends(get_
 
 
 @router.get("/reels")
-def get_reels(range: str = RANGE, db: Session = Depends(get_db)):
-    return svc.reels_list(db, range)
+def get_reels(range: str = RANGE, hashtag: Optional[str] = None, sort: str = Query("engagement", pattern="^(engagement|velocity)$"),
+              limit: int = LIMIT, db: Session = Depends(get_db)):
+    return svc.reels_list(db, range, sort, limit, hashtag)
 
 
 @router.get("/topics")
-def get_topics(range: str = RANGE, db: Session = Depends(get_db)):
-    return svc.topics_list(db, range)
+def get_topics(range: str = RANGE, sort: str = Query("emerging", pattern="^(emerging|volume)$"), limit: int = LIMIT,
+               kind: Optional[str] = Query(None, pattern="^(keyword|hashtag)$"), db: Session = Depends(get_db)):
+    return svc.topics_list(db, range, sort, limit, kind)
 
 
 @router.get("/snapshots/dates")
