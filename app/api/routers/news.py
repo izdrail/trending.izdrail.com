@@ -45,9 +45,14 @@ TITLE_SORT = Query("published", pattern="^(title|source|category|keyword|provide
 @router.get("/news/titles")
 def get_titles(q: Optional[str] = None, source: Optional[str] = None, sort: str = TITLE_SORT,
                direction: str = Query("desc", pattern="^(asc|desc)$"), limit: int = Query(100, ge=1, le=500),
-               offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
-    total, items = svc.list_titles(db, q, source, sort, direction, limit, offset)
+               offset: int = Query(0, ge=0), category: Optional[str] = None, db: Session = Depends(get_db)):
+    total, items = svc.list_titles(db, q, source, sort, direction, limit, offset, category)
     return svc.envelope(db, {"total": total, "items": items}, q=q, sort=sort, count=len(items))
+
+
+@router.get("/news/titles/categories")
+def get_title_categories(db: Session = Depends(get_db)):
+    return svc.envelope(db, svc.title_categories(db))
 
 
 @router.get("/news/titles/sources")

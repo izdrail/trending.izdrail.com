@@ -53,3 +53,9 @@ body {
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* Native select popups: the closed control is translucent white/5 on the dark
+   theme, so the OS popup rendered white-on-white. Give the popup a real dark
+   background and light text. */
+select { color-scheme: dark; }
+select option, select optgroup { background-color: #1e1b3a; color: #f3f4f6; }
