@@ -12,16 +12,24 @@ RECENT_MEDIA_WINDOW_HOURS = 24
 MAX_PAGE_SIZE = 50
 WATCHLIST_SIZE = 30
 
-# metric_name -> (metric_type label, meaning). Names are the stable contract for signals and snapshots.
+TRUE_VALUES = ("1", "true", "yes", "on")
+
+
+def flag_on(value) -> bool:
+    """Env flags are on only for 1/true/yes/on. 'false', '0', '' and unset are off."""
+    return str(value or "").strip().lower() in TRUE_VALUES
+
+
+# metric_name -> (metric_type label, meaning). Anything we compute from sampled rows (means, shares, counts) is derived. Names are the stable contract for signals and snapshots.
 METRICS = {
     "posts_per_hour_sampled": ("estimate", "Posts per hour seen in our 24h recent_media sample (a sample, not a total)"),
     "sample_size": ("measured", "Posts returned by the poll that this hashtag row is computed from"),
-    "likes_mean_sampled": ("measured", "Mean like_count over sampled posts that show likes"),
-    "comments_mean_sampled": ("measured", "Mean comments_count over sampled posts"),
-    "engagement_mean_sampled": ("measured", "Mean (likes + comments) over sampled posts"),
-    "video_share_sampled": ("measured", "Share of sampled posts that are video, 0..1"),
+    "likes_mean_sampled": ("derived", "Mean like_count over sampled posts that show likes"),
+    "comments_mean_sampled": ("derived", "Mean comments_count over sampled posts"),
+    "engagement_mean_sampled": ("derived", "Mean (likes + comments) over sampled posts"),
+    "video_share_sampled": ("derived", "Share of sampled posts that are video, 0..1"),
     "audio_rank": ("measured", "Position in Instagram's trending audio list, 1 is best"),
-    "term_count": ("measured", "Mentions of a keyword in sampled captions"),
+    "term_count": ("derived", "Mentions of a keyword in sampled captions"),
 }
 
 # What cannot be collected for public media, and why. Surfaced by the API as `unavailable`, never as a number.

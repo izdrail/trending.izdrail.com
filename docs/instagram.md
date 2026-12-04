@@ -8,7 +8,7 @@ Nothing here runs without a Meta app. Official Graph API only: no scraping, no p
 | --- | --- | --- | --- |
 | Hashtag post frequency | `recent_media` (last 24h, 50 per page) | estimate (sampled) | A sample, never a total |
 | Hashtag total posts / audience | none | unavailable | The hashtag node has only id and name |
-| Likes, comments of sampled posts | `recent_media`, `top_media` | measured (sampled) | `like_count` missing when the owner hides likes |
+| Likes, comments per sampled post | `recent_media`, `top_media` | measured (per post); means and shares over the sample are derived | `like_count` missing when the owner hides likes |
 | Views, view growth, engagement rate | none for public media | unavailable | Insights cover owned accounts only |
 | Trending audio list and rank history | Audio API `GET /ig_audio` | measured (rank) | Facebook Login only |
 | Audio usage counts, Reels per audio | none documented | unavailable | Needs a live-account probe before any promise |

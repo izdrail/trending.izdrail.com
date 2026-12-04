@@ -42,3 +42,20 @@ def test_contract_labels_are_valid_and_unavailable_metrics_are_not_metrics():
 def test_migration_is_idempotent(db):
     from app.db.migrations import run_migrations
     assert run_migrations(engine) == max(v for v, _ in MIGRATIONS)
+
+
+def test_instagram_enabled_false_or_zero_is_not_enabled():
+    for name in (ig.PROVIDER_HASHTAG, ig.PROVIDER_AUDIO):
+        p = get_provider(name)
+        base = {"IG_ACCESS_TOKEN": "x", "IG_USER_ID": "1"}
+        for off in ("false", "0", "no", "off", "False", " "):
+            assert p.status({**base, "INSTAGRAM_ENABLED": off}) != ProviderStatus.AVAILABLE, off
+        for on in ("1", "true", "YES", "On"):
+            assert p.status({**base, "INSTAGRAM_ENABLED": on}) == ProviderStatus.AVAILABLE, on
+        assert p.status({**base, "INSTAGRAM_ENABLED": "true"}, enabled=False) == ProviderStatus.DISABLED
+
+
+def test_aggregates_computed_by_us_are_derived():
+    for m in ("likes_mean_sampled", "comments_mean_sampled", "engagement_mean_sampled", "video_share_sampled", "term_count"):
+        assert ig.METRICS[m][0] == "derived", m
+    assert ig.METRICS["sample_size"][0] == "measured" and ig.METRICS["posts_per_hour_sampled"][0] == "estimate"

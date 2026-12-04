@@ -3,8 +3,8 @@ Collectors land in U3 (hashtags) and U4 (audio). Until then, and until a Meta ap
 is approved, these stay UNAVAILABLE (INSTAGRAM_ENABLED unset) and never run. See docs/instagram.md."""
 from __future__ import annotations
 
-from app.core.instagram import PROVIDER_AUDIO, PROVIDER_HASHTAG
-from app.providers.base import Capabilities, CollectContext, Provider
+from app.core.instagram import PROVIDER_AUDIO, PROVIDER_HASHTAG, flag_on
+from app.providers.base import Capabilities, CollectContext, Provider, ProviderStatus
 from app.providers.dto import CollectionResult
 from app.providers.registry import register
 
@@ -14,6 +14,12 @@ _ENV = ("INSTAGRAM_ENABLED", "IG_ACCESS_TOKEN", "IG_USER_ID")
 class _InstagramBase(Provider):
     required_env = _ENV
     capabilities = Capabilities(social=True, trending=True)
+
+    def status(self, env, enabled: bool = True):
+        # INSTAGRAM_ENABLED=false/0 must keep it off even when a token is set: only 1/true/yes/on count
+        if not flag_on(env.get("INSTAGRAM_ENABLED")):
+            return ProviderStatus.UNAVAILABLE if enabled else ProviderStatus.DISABLED
+        return super().status({**env, "INSTAGRAM_ENABLED": "1"}, enabled)
 
     async def collect(self, ctx: CollectContext) -> CollectionResult:
         raise RuntimeError(f"{self.name} collector is not implemented yet")
