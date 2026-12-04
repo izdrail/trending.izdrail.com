@@ -97,6 +97,9 @@ class Scheduler:
                 if name.startswith("instagram_audio"):
                     from app.services.instagram_audio import sync_audio
                     sync_audio(db)
+                if name == "instagram_hashtag":
+                    from app.services.instagram_media import sync_media
+                    sync_media(db)
                 run.status, run.items = "ok", sum(counts.values())
                 logger.info("provider %s ok: %s", name, counts)
             except Exception as e:  # recorded, never crashes the loop
