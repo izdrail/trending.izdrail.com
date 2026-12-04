@@ -39,6 +39,22 @@ def get_news_volume(q: Optional[str] = Query(None, min_length=1), range: str = R
     return svc.envelope(db, {"keyword": q, "series": series, "points": stored}, None, range, None, providers=("gdelt", "google_news"))
 
 
+TITLE_SORT = Query("published", pattern="^(title|source|category|keyword|provider|published)$")
+
+
+@router.get("/news/titles")
+def get_titles(q: Optional[str] = None, source: Optional[str] = None, sort: str = TITLE_SORT,
+               direction: str = Query("desc", pattern="^(asc|desc)$"), limit: int = Query(100, ge=1, le=500),
+               offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
+    total, items = svc.list_titles(db, q, source, sort, direction, limit, offset)
+    return svc.envelope(db, {"total": total, "items": items}, q=q, sort=sort, count=len(items))
+
+
+@router.get("/news/titles/sources")
+def get_title_sources(db: Session = Depends(get_db)):
+    return svc.envelope(db, svc.title_sources(db))
+
+
 @router.get("/news/{article_id}/related")
 def get_related(article_id: int, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
     res = svc.related_stories(db, article_id, limit)

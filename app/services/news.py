@@ -115,6 +115,36 @@ def list_news(db: Session, q=None, category=None, geo=None, lang=None, start=Non
     return [i for i, _ in items[:limit]]
 
 
+TITLE_SORTS = {
+    "title": ArticleRow.title, "source": ArticleRow.source, "category": ArticleRow.category,
+    "keyword": ArticleRow.keyword, "provider": ArticleRow.provider, "published": ArticleRow.published_at,
+}
+
+
+def list_titles(db: Session, q=None, source=None, sort: str = "published", direction: str = "desc",
+                limit: int = 100, offset: int = 0):
+    # Raw stored titles (no dedupe/cluster) for the Titles table: sortable columns, source filter.
+    qry = db.query(ArticleRow)
+    if q:
+        qry = qry.filter(ArticleRow.title.ilike(f"%{q}%"))
+    if source:
+        qry = qry.filter(ArticleRow.source == source)
+    total = qry.count()
+    col = TITLE_SORTS.get(sort, ArticleRow.published_at)
+    order = col.asc() if direction == "asc" else col.desc()
+    rows = qry.order_by(order).offset(offset).limit(limit).all()
+    return total, [_item(r, [r]) for r in rows]
+
+
+def title_sources(db: Session, limit: int = 500):
+    rows = (db.query(ArticleRow.source, func.count(ArticleRow.id))
+            .filter(ArticleRow.source.isnot(None))
+            .group_by(ArticleRow.source)
+            .order_by(func.count(ArticleRow.id).desc(), ArticleRow.source)
+            .limit(limit).all())
+    return [{"source": s, "articles": c} for s, c in rows]
+
+
 def related_stories(db: Session, article_id: int, limit: int = 20) -> Optional[dict]:
     base = db.get(ArticleRow, article_id)
     if base is None:
