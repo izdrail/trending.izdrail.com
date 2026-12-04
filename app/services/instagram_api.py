@@ -275,6 +275,8 @@ def topics_list(db: Session, range_: str, sort: str = "emerging", limit: int = 2
         q = q.filter(IgTerm.kind == kind)
     terms = q.all()
     if not terms:
+        if kind and db.query(IgTerm.id).filter(IgTerm.observed_at >= start).first():
+            return envelope({"items": []}, range_, coverage=coverage("partial", [ig.SOURCE_META], None, f"No {kind} terms collected in this range yet."), count=0)
         return envelope({"items": []}, range_, coverage=coverage("needs_credentials", [], None, NEEDS_META), count=0)
     names = {h.id: h.name for h in db.query(IgHashtag).all()}
     poll: Dict[tuple, Dict[datetime, int]] = defaultdict(lambda: defaultdict(int))

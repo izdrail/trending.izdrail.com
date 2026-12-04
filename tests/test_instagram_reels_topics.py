@@ -86,3 +86,11 @@ def test_topics_need_four_days_then_rank_rising_terms(db):
     assert vol[0]["term"] in ("rising", "steady") and {x["term"] for x in vol} == set(series)
     assert vol[1]["score"]["type"] in ("unavailable", "derived")
     assert client().get("/api/v2/instagram/topics?kind=bogus").status_code == 422
+
+
+def test_kind_filter_with_only_other_kind_is_not_needs_credentials(db):
+    h = tag(db)
+    term(db, h, NOW, "kettlebell", 3)
+    db.commit()
+    r = client().get("/api/v2/instagram/topics?kind=hashtag").json()
+    assert r["data"]["items"] == [] and r["meta"]["coverage"]["state"] == "partial" and "hashtag" in r["meta"]["coverage"]["note"]

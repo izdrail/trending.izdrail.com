@@ -2,11 +2,13 @@
 from datetime import datetime
 from typing import Optional
 
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.categories import CATEGORIES
 from app.db.session import get_db
+from app.ai import instagram as ai_ig
 from app.services import instagram_api as svc
 
 router = APIRouter(prefix="/api/v2/instagram", tags=["instagram"])
@@ -94,3 +96,22 @@ def get_snapshot(section: str, date: str, db: Session = Depends(get_db)):
     except ValueError:
         raise HTTPException(status_code=422, detail="date must be YYYY-MM-DD")
     return svc.snapshot(db, section, date)
+
+
+class ExplainIn(BaseModel):
+    section: str = Field(pattern="^(audio|hashtags|topics)$")
+    key: str = Field(min_length=1, max_length=300)
+    refresh: bool = False
+
+
+@router.post("/explanations")
+async def post_explanation(body: ExplainIn, db: Session = Depends(get_db)):
+    return svc.envelope(await ai_ig.explain(db, body.section, body.key, refresh=body.refresh), None)
+
+
+@router.get("/explanations/{explanation_id}")
+def get_explanation(explanation_id: int, db: Session = Depends(get_db)):
+    r = ai_ig.get_explanation(db, explanation_id)
+    if r is None:
+        raise HTTPException(status_code=404, detail="Unknown explanation")
+    return svc.envelope(r, None)
