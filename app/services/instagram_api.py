@@ -9,7 +9,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.core import instagram as ig
-from app.db.models import IgAudio, IgAudioRankObs, IgMediaObs, IgTerm, ProviderRun, SignalRow
+from app.db.models import IgAudio, IgAudioRankObs, IgHashtag, IgMediaObs, IgTerm, ProviderRun, SignalRow
 from app.services import instagram_analytics as an
 from app.services.instagram_audio import _audio_key
 from app.services.instagram_hashtags import weekly_growth
@@ -196,22 +196,121 @@ def hashtag_detail(db: Session, name: str, range_: str) -> Optional[Dict]:
                     range_, coverage=coverage("partial" if len(totals) < 2 else "live", [ig.SOURCE_IGNIX], last, "Weekly third-party snapshots."))
 
 
-# ---------------- reels / topics (Meta data, U5/U6) ----------------
-def reels_list(db: Session, range_: str) -> Dict:
-    n = db.query(IgMediaObs.id).count()
-    state = "needs_credentials" if n == 0 else "partial"
-    note = ("Reel engagement needs the Meta Instagram Graph API (hashtag media sample). No credentials are configured. "
-            "Views and engagement rate are never available for public media." if n == 0 else "Sampled-media aggregates are not exposed yet.")
-    return envelope({"items": [], "unavailable": {"views": ig.UNAVAILABLE["views"], "engagement_rate": ig.UNAVAILABLE["engagement_rate"]}},
-                    range_, coverage=coverage(state, [], None, note), count=0)
+# ---------------- reels / topics (Meta sample, U5/U6) ----------------
+NEEDS_META = ("Needs the Meta Instagram Graph API hashtag sample. No credentials are configured or no poll has run yet "
+              "(IG_WATCHLIST, IG_ACCESS_TOKEN, IG_USER_ID, INSTAGRAM_ENABLED).")
 
 
-def topics_list(db: Session, range_: str) -> Dict:
-    n = db.query(IgTerm.id).count()
-    state = "needs_credentials" if n == 0 else "partial"
-    note = ("Emerging topics need caption terms from the Meta hashtag sample. No credentials are configured." if n == 0
-            else "Term scoring is not exposed yet.")
-    return envelope({"items": []}, range_, coverage=coverage(state, [], None, note), count=0)
+def _mean(vals):
+    return sum(vals) / len(vals) if vals else None
+
+
+def reels_list(db: Session, range_: str, sort: str = "engagement", limit: int = 20, hashtag: Optional[str] = None) -> Dict:
+    """Reel (VIDEO) engagement per sampled hashtag, from the newest poll in range. Means are derived from a sample of
+    public posts; views and engagement rate do not exist for public media. No post-level rows, no usernames."""
+    start = window_start(range_)
+    q = db.query(IgMediaObs, IgHashtag).join(IgHashtag, IgHashtag.id == IgMediaObs.hashtag_id).filter(IgMediaObs.observed_at >= start)
+    if hashtag:
+        q = q.filter(IgHashtag.name == hashtag.lower().lstrip("#"))
+    rows = q.order_by(IgMediaObs.observed_at).all()
+    unavail = {"views": unavailable(ig.UNAVAILABLE["views"]), "engagement_rate": unavailable(ig.UNAVAILABLE["engagement_rate"])}
+    if not rows:
+        return envelope({"items": [], "unavailable": unavail}, range_, coverage=coverage("needs_credentials", [], None, NEEDS_META), count=0)
+    by_tag: Dict[str, Dict[datetime, List[IgMediaObs]]] = defaultdict(lambda: defaultdict(list))
+    for o, h in rows:
+        by_tag[h.name][o.observed_at].append(o)
+    items = []
+    for name, polls in by_tag.items():
+        last_at = max(polls)
+        latest = polls[last_at]
+        vids = [o for o in latest if o.media_type == "VIDEO"]
+        likes = [o.like_count for o in vids if o.like_count is not None]
+        coms = [o.comments_count for o in vids if o.comments_count is not None]
+        eng = [o.like_count + o.comments_count for o in vids if o.like_count is not None and o.comments_count is not None]
+        vel = _like_velocity(polls)
+        items.append({"hashtag": "#" + name, "polled_at": iso(last_at),
+                      "sample_size": num(len(latest), "measured", ig.SOURCE_META, len(latest)),
+                      "reel_count": num(len(vids), "measured", ig.SOURCE_META, len(latest)),
+                      "reel_share": num(len(vids) / len(latest), "derived", ig.SOURCE_META, len(latest)) if latest else unavailable("Empty sample."),
+                      "likes_mean": num(_mean(likes), "derived", ig.SOURCE_META, len(likes)) if likes else unavailable("No sampled Reel shows a like count (owners can hide them)."),
+                      "comments_mean": num(_mean(coms), "derived", ig.SOURCE_META, len(coms)) if coms else unavailable("No sampled Reel returned a comment count."),
+                      "engagement_mean": num(_mean(eng), "derived", ig.SOURCE_META, len(eng)) if eng else unavailable("Needs Reels with both likes and comments."),
+                      "like_velocity": (num(vel[0], "derived", ig.SOURCE_META, vel[1], unit="likes per hour per Reel") if vel
+                                        else unavailable("Needs the same Reels seen in two polls at least 15 minutes apart.")),
+                      **unavail})
+    if sort == "velocity":
+        items.sort(key=lambda x: -(x["like_velocity"]["value"] if x["like_velocity"]["value"] is not None else -1e9))
+    else:
+        items.sort(key=lambda x: -(x["engagement_mean"]["value"] if x["engagement_mean"]["value"] is not None else -1e9))
+    items = items[:limit]
+    last = max(o.observed_at for o, _ in rows)
+    return envelope({"items": items, "unavailable": unavail}, range_,
+                    coverage=coverage("partial", [ig.SOURCE_META], last, "Means come from a sample of public Reels per hashtag (measured sample size shown). "
+                                                                        "Views and engagement rate are not available for public media."), count=len(items))
+
+
+def _like_velocity(polls: Dict[datetime, List[IgMediaObs]]):
+    """Mean likes/hour/Reel over Reels seen in two or more polls (first vs last sighting, gap >= MIN_GAP_HOURS)."""
+    seen: Dict[str, List[IgMediaObs]] = defaultdict(list)
+    for t in sorted(polls):
+        for o in polls[t]:
+            if o.media_type == "VIDEO" and o.like_count is not None:
+                seen[o.ig_media_id].append(o)
+    rates = []
+    for obs in seen.values():
+        if len(obs) < 2:
+            continue
+        g = an.growth([(obs[0].observed_at, float(obs[0].like_count)), (obs[-1].observed_at, float(obs[-1].like_count))], min_base=0)
+        if g and g["per_hour"] is not None:
+            rates.append(g["per_hour"])
+    return (sum(rates) / len(rates), len(rates)) if rates else None
+
+
+def topics_list(db: Session, range_: str, sort: str = "emerging", limit: int = 20, kind: Optional[str] = None) -> Dict:
+    """Emerging caption terms. A term's series is the daily mean (over polls) of its mentions summed across sampled hashtags.
+    Needs 4 days of polls before anything is scored (analytics guard); until then the list is empty and says why."""
+    start = window_start(range_)
+    q = db.query(IgTerm).filter(IgTerm.observed_at >= start)
+    if kind:
+        q = q.filter(IgTerm.kind == kind)
+    terms = q.all()
+    if not terms:
+        if kind and db.query(IgTerm.id).filter(IgTerm.observed_at >= start).first():
+            return envelope({"items": []}, range_, coverage=coverage("partial", [ig.SOURCE_META], None, f"No {kind} terms collected in this range yet."), count=0)
+        return envelope({"items": []}, range_, coverage=coverage("needs_credentials", [], None, NEEDS_META), count=0)
+    names = {h.id: h.name for h in db.query(IgHashtag).all()}
+    poll: Dict[tuple, Dict[datetime, int]] = defaultdict(lambda: defaultdict(int))
+    where: Dict[tuple, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for t in terms:
+        poll[(t.term, t.kind)][t.observed_at] += t.count
+        where[(t.term, t.kind)][names.get(t.hashtag_id, "?")] += t.count
+    last = max(t.observed_at for t in terms)
+    days = {t.observed_at.date() for t in terms}
+    items = []
+    for (term, k), per_poll in poll.items():
+        daily: Dict = defaultdict(list)
+        for at, c in per_poll.items():
+            daily[at.date()].append(c)
+        series = [(datetime.combine(d, datetime.min.time()), sum(v) / len(v)) for d, v in sorted(daily.items())]
+        sc = an.emerging_score(series)
+        if sc is None and sort == "emerging":
+            continue
+        items.append({"term": term, "kind": k,
+                      "score": num(sc["score"], "derived", ig.SOURCE_META, sc["n"]) if sc else unavailable("Needs 4 days of polls, 5 recent mentions and a rising trend."),
+                      "recent_count": num(sc["recent_mean"], "derived", ig.SOURCE_META, sc["n"]) if sc else unavailable("Not scored."),
+                      "baseline_mean": num(sc["baseline_mean"], "derived", ig.SOURCE_META, sc["n"]) if sc else unavailable("Not scored."),
+                      "series": [{"t": iso(t), "value": v} for t, v in series],
+                      "related_hashtags": ["#" + h for h, _ in sorted(where[(term, k)].items(), key=lambda kv: -kv[1])[:5]],
+                      "explanation_id": None})
+    if sort == "volume":
+        items.sort(key=lambda x: -(x["series"][-1]["value"] if x["series"] else 0))
+    else:
+        items.sort(key=lambda x: -x["score"]["value"])
+    items = items[:limit]
+    state = "live" if items else "partial"
+    note = ("Scores are derived from caption keyword counts in a sample of public posts." if items
+            else f"Collecting: {len(days)} day(s) of polls so far. Emerging scores need at least 4 days (and a rising term with 5 recent mentions).")
+    return envelope({"items": items}, range_, coverage=coverage(state, [ig.SOURCE_META], last, note), count=len(items))
 
 
 # ---------------- snapshots ----------------
