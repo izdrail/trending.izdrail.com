@@ -136,3 +136,35 @@ def test_sync_media_idempotent_no_creator_fields(db):
     assert hidden == 1  # hidden likes stay NULL
     assert {c.name for c in IgMediaObs.__table__.columns}.isdisjoint({"username", "caption", "views", "reach"})
     assert db.query(IgTerm).filter(IgTerm.term == "kettlebell", IgTerm.kind == "keyword").one().count == 4
+
+
+def test_mentions_urls_emails_never_become_terms():
+    caps = ["Great session with @sarahjenkinsofficial and coach/mike see https://example.com/x?a=1 email me@gym.co kettlebell kettlebell",
+            "thanks @sarahjenkinsofficial www.shop.fit/deal kettlebell kettlebell contact coach@gym.co"]
+    kws, tags = ii.extract_terms(caps, "fitness")
+    assert "kettlebell" in kws
+    blob = json.dumps([kws, tags])
+    for bad in ("sarah", "jenkins", "example", "gym.co", "shop", "deal", "coach@"):
+        assert bad not in blob
+
+
+def test_malformed_timestamp_is_dropped_and_sync_survives(db):
+    media = [dict(FX["page1"]["data"][0]), dict(FX["page1"]["data"][1], timestamp="not-a-date"), dict(FX["page1"]["data"][2], timestamp=None)]
+    sigs = ii.build_signals("fitness", media, AT, False, "178")
+    assert sigs[0].value == 1 and len(sigs[0].extra["media"]) == 1
+    from app.providers.dto import CollectionResult
+    save_result(db, CollectionResult(signals=sigs))
+    assert sync_media(db)["media_obs"] == 1
+
+
+def test_429_costs_one_request_and_retries_restored():
+    calls = []
+
+    def h(req):
+        calls.append(req)
+        return httpx.Response(429, json={})
+    c = ctx(h)
+    before = c.http.retries
+    with pytest.raises(RuntimeError):
+        run(get_provider(ig.PROVIDER_HASHTAG).collect(c))
+    assert len(calls) == 1 and c.http.retries == before

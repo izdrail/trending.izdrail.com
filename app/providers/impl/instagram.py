@@ -37,6 +37,8 @@ MIN_TERM_COUNT = 2                  # a word seen once is not a term
 MAX_TERMS = 40
 _WORD = re.compile(r"[^\W\d_]{4,}", re.UNICODE)
 _TAG = re.compile(r"#([^\W_][\w]{1,99})", re.UNICODE)
+# @handles, URLs and emails are creator identifiers: removed before any term is counted (#65)
+_NOISE = re.compile(r"(?:https?://\S+|www\.\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|@[\w.]+|\b[\w-]+(?:\.[a-z]{2,})+(?:/\S*)?)", re.IGNORECASE)
 _STOP = set("this that with from have your what when just like they them then than been were will would about into more some over only very also their there here make made best today every after before good new love".split())
 
 
@@ -50,7 +52,7 @@ def extract_terms(captions: List[str], own_tag: str):
     kw, tags = Counter(), Counter()
     own = own_tag.lower().lstrip("#")
     for c in captions:
-        c = c or ""
+        c = _NOISE.sub(" ", c or "")
         for t in {x.lower() for x in _TAG.findall(c)} - {own}:
             tags[t] += 1
         body = _TAG.sub(" ", c)
@@ -60,10 +62,19 @@ def extract_terms(captions: List[str], own_tag: str):
     return keep(kw), keep(tags)
 
 
+def valid_media(m: dict) -> bool:
+    """A post is kept only with an id and a parseable timestamp. Bad rows are dropped here so they can never be stored."""
+    try:
+        return bool(m.get("id")) and bool(m.get("timestamp")) and parse_ts(m["timestamp"]) is not None
+    except (ValueError, TypeError):
+        return False
+
+
 def build_signals(tag: str, media: List[dict], at: datetime, truncated: bool, hashtag_id: str) -> List[Signal]:
     """One poll of one hashtag -> labelled signals. Only fields the API documents are read; usernames are never available.
     A post that hides likes has no like_count: it is left out of the like mean (not counted as 0)."""
     key = "#" + tag.lower().lstrip("#")
+    media = [m for m in media if valid_media(m)]
     n = len(media)
     likes = [m["like_count"] for m in media if m.get("like_count") is not None]
     coms = [m["comments_count"] for m in media if m.get("comments_count") is not None]
@@ -108,6 +119,13 @@ class InstagramHashtagProvider(_InstagramBase):
         at = datetime.utcnow().replace(minute=0, second=0, microsecond=0)
         signals: List[Signal] = []
         errors: List[str] = []
+        saved_retries, ctx.http.retries = ctx.http.retries, 0   # a 429/403 must cost one request, not three (#67)
+        try:
+            return await self._poll(ctx, tags, version, user, auth, at, signals, errors)
+        finally:
+            ctx.http.retries = saved_retries
+
+    async def _poll(self, ctx, tags, version, user, auth, at, signals, errors) -> CollectionResult:
         for tag in tags:
             try:
                 found = (await ctx.http.get_json(f"{GRAPH}/{version}/ig_hashtag_search", params={"user_id": user, "q": tag}, headers=auth))
@@ -127,7 +145,6 @@ class InstagramHashtagProvider(_InstagramBase):
                     if not after:
                         break
                     truncated = page == MAX_PAGES - 1   # more pages exist beyond the cap
-                media = [m for m in media if m.get("id") and m.get("timestamp")]
                 signals += build_signals(tag, media, at, truncated, hid)
             except Exception as e:  # one bad hashtag must not lose the rest; HttpError text is already redacted
                 errors.append(f"{tag}: {type(e).__name__}")
