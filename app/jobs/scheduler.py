@@ -93,6 +93,9 @@ class Scheduler:
                 kws = tracked_keywords(db, self._env)
                 result = await p.collect(CollectContext(http=http, geos=self._geos, keywords=kws, env=self._env))
                 counts = save_result(db, result)
+                if name.startswith("instagram_audio"):
+                    from app.services.instagram_audio import sync_audio
+                    sync_audio(db)
                 run.status, run.items = "ok", sum(counts.values())
                 logger.info("provider %s ok: %s", name, counts)
             except Exception as e:  # recorded, never crashes the loop

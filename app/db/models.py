@@ -184,7 +184,7 @@ class IgAudio(Base):
     ig_audio_id = Column(String(60), nullable=False, unique=True)
     title = Column(String(300))
     artist = Column(String(300))
-    audio_type = Column(String(20), nullable=False)               # music | original_sound
+    audio_type = Column(String(20), nullable=False)               # music | original_sound | unknown (third-party sources)
     topic_id = Column(Integer, ForeignKey("topics.id"), index=True)
     first_seen_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
@@ -197,8 +197,9 @@ class IgAudioRankObs(Base):
     audio_type = Column(String(20), nullable=False)
     rank = Column(Integer, nullable=False)                        # 1 is best
     observed_at = Column(DateTime, nullable=False)
+    source = Column(String(12), nullable=False, default="meta")   # meta | kabo: sources are never merged silently
     __table_args__ = (
-        UniqueConstraint("audio_id", "audio_type", "observed_at", name="uq_ig_audio_rank_obs"),
+        UniqueConstraint("audio_id", "audio_type", "source", "observed_at", name="uq_ig_audio_rank_obs"),
         Index("ix_ig_audio_rank_time", "audio_id", "observed_at"),
     )
 
