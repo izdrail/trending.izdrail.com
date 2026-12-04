@@ -128,3 +128,25 @@ def test_evergreen_totals_stay_out_of_general_trending(db):
     from app.services.rollup import rollup_recent
     rollup_recent(db, datetime(2026, 12, 1))
     assert all(t["topic"] != "fitness" for t in tq.ranked_topics(db, "12m", None, None, "trending", 50, datetime(2026, 12, 1)))
+
+
+def test_429_costs_exactly_one_request_and_retries_restored():
+    paths = []
+
+    def h(req):
+        paths.append(req.url.path)
+        if req.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        if req.url.path == "/trends/hashtags/instagram":
+            return httpx.Response(200, text=INDEX)
+        return httpx.Response(429, headers={"retry-after": "60"}, text="slow")
+    ctx = _ctx(h)
+    before = ctx.http.retries
+    with pytest.raises(RuntimeError):
+        run(get_provider(ig.PROVIDER_HASHTAG_IGNIX).collect(ctx))
+    assert len(paths) == 3 and ctx.http.retries == before
+
+
+def test_rounding_step_scales_for_billions():
+    from app.services.instagram_hashtags import _step
+    assert _step(1_200_000_000) == 100_000_000 and _step(577_900_000) == 100_000 and _step(244_000) == 1_000

@@ -130,6 +130,14 @@ class InstagramHashtagIgnixProvider(Provider):
         return super().status({**env, "INSTAGRAM_HASHTAG_IGNIX_ENABLED": "1"}, enabled)
 
     async def collect(self, ctx: CollectContext) -> CollectionResult:
+        # No automatic retries: a 403/429 must cost exactly one request (Retry-After is honoured by stopping until next week's run).
+        saved, ctx.http.retries = ctx.http.retries, 0
+        try:
+            return await self._collect(ctx)
+        finally:
+            ctx.http.retries = saved
+
+    async def _collect(self, ctx: CollectContext) -> CollectionResult:
         if not await robots_allows(ctx.http):
             raise RuntimeError("ignix robots.txt disallows /trends; not fetching")
         slugs = parse_category_slugs(await ctx.http.get_text(INDEX))

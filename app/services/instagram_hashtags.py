@@ -14,6 +14,8 @@ from app.db.models import SignalRow
 
 def _step(value: float) -> float:
     """Rounding step of a displayed total: 'x.xM' means 0.1M, 'xxxK' means 1K, bare numbers are exact."""
+    if value >= 1_000_000_000:
+        return 100_000_000.0
     if value >= 1_000_000:
         return 100_000.0
     if value >= 1_000:
