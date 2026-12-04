@@ -24,8 +24,6 @@ _stub("x", "X (Twitter)", "API is pay-per-request only; no free read access. Nee
       "Trends endpoints need a paid tier. Not used.")
 _stub("tiktok", "TikTok", "Research API is limited to approved academic researchers; Creative Center has no API or open terms.",
       "Scraping is against TikTok terms. Not used.")
-_stub("instagram", "Instagram", "No public trending/hashtag API (Graph API only covers accounts you own).",
-      "Not used.")
 _stub("facebook", "Facebook", "No public trends API; Content Library is restricted to vetted researchers.",
       "Not used.")
 _stub("threads", "Threads", "Public API covers your own account only; no trending or search at scale.",

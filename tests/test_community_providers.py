@@ -155,7 +155,7 @@ def test_youtube_rss_fallback():
     assert r.videos[0].video_id == "abc123" and r.videos[0].channel == "Maker"
 
 
-@pytest.mark.parametrize("name", ["x", "tiktok", "instagram", "facebook", "threads", "linkedin", "pinterest", "quora", "bing"])
+@pytest.mark.parametrize("name", ["x", "tiktok", "facebook", "threads", "linkedin", "pinterest", "quora", "bing"])
 def test_blocked_stubs(name):
     p = get_provider(name)
     assert provider_status(p, {}) == ProviderStatus.BLOCKED and p.blocker
