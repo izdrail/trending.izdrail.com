@@ -1,24 +1,38 @@
 # Instagram trend intelligence
 
-Status: foundation (U1). Tables, contract constants and provider skeletons exist; collectors, analytics, API and UI follow in U2 to U9.
-Nothing here runs without a Meta app. Official Graph API only: no scraping, no paid third-party APIs.
+Status (4 Dec 2026): audio (kabo), hashtag totals (ignix), analytics, `/api/v2/instagram`, AI explanations, the Meta hashtag collector, Reel engagement and emerging topics are on main. The dashboard is `/instagram` (U9). Meta-sourced data (Reel engagement, emerging topics, hashtag post rate) is built on documented API shapes and fixtures and has never run against live Instagram; those sections show `needs_credentials` until it does.
+Sources: Meta's official Graph API (needs a Meta app) and two third-party public pages (kabo.sh, ignix.social). The ignix terms forbid scraping and Stefan overrode that on 4 Dec 2026 (see below). Nothing else is scraped. No paid APIs. Contract: `docs/instagram-api-contract.md`.
+
+## Environment variables
+| Name | Default | Needed for |
+| --- | --- | --- |
+| `INSTAGRAM_AUDIO_KABO_ENABLED` | off | kabo.sh audio collector (1/true/yes/on). Every 12h. |
+| `INSTAGRAM_HASHTAG_IGNIX_ENABLED` | off | ignix.social hashtag collector (1/true/yes/on). Weekly. |
+| `INSTAGRAM_ENABLED` | off | Master flag for the two Meta providers (needs all of the next three) |
+| `IG_ACCESS_TOKEN` | unset | Meta long-lived token. Secret. Never in a URL. |
+| `IG_USER_ID` | unset | Meta professional account id |
+| `IG_WATCHLIST` | empty | Comma separated hashtags to sample (max 30, Meta's limit). The Meta hashtag poll fails without it. |
+| `IG_GRAPH_VERSION` | v21.0 | Optional. Confirm against Meta's current version. |
+| `AI_BASE_URL`, `AI_MODEL` | existing defaults | Explanations use the same local Ollama as the other AI features |
+| `PROVIDERS_DISABLED` | none | Existing kill switch. Add provider names to switch one off without a deploy. |
+The Meta providers stay off without all of the first four Meta values. Kabo and ignix need only their own flag. Secrets go in Coolify env only. No schema change after migration v2.
 
 ## What is and is not available
 | Dimension | Source | Label | Notes |
 | --- | --- | --- | --- |
 | Hashtag post frequency | `recent_media` (last 24h, 50 per page) | estimate (sampled) | A sample, never a total |
-| Hashtag total posts / audience | none | unavailable | The hashtag node has only id and name |
+| Hashtag total posts | Meta: none. ignix.social weekly page | estimate (third party, rounded) | Meta's hashtag node has only id and name. Weekly growth is derived and needs two weeks |
 | Likes, comments per sampled post | `recent_media`, `top_media` | measured (per post); means and shares over the sample are derived | `like_count` missing when the owner hides likes |
 | Views, view growth, engagement rate | none for public media | unavailable | Insights cover owned accounts only |
-| Trending audio list and rank history | Audio API `GET /ig_audio` | measured (rank) | Facebook Login only |
+| Trending audio list and rank history | kabo.sh (live), Meta Audio API `GET /ig_audio` (not built) | measured (rank, third-party ordering) | Reels-using and growth only for the top 5, as estimates |
 | Audio usage counts, Reels per audio | none documented | unavailable | Needs a live-account probe before any promise |
 | Related hashtags, emerging terms | co-occurrence in sampled captions | derived | Caption text is not stored |
 | Growth, acceleration, momentum | our snapshots | derived | Same maths as the rest of Trending |
 
 Hard limit: 30 unique hashtags per rolling 7 days per IG user, and any `recent_media`/`top_media` call counts. The watchlist is therefore 30 hashtags, rotated slowly.
 
-## Configuration (all unset by default)
-`INSTAGRAM_ENABLED=true`, `IG_ACCESS_TOKEN` (long-lived user token, `instagram_basic`), `IG_USER_ID` (professional account linked to a Page). Needs a Meta app with Instagram Public Content Access (App Review, business verification). Secrets go in Coolify env only.
+## Meta prerequisites
+`IG_ACCESS_TOKEN` is a long-lived user token (`instagram_basic`) and `IG_USER_ID` a professional account linked to a Page. Needs a Meta app with Instagram Public Content Access (App Review, business verification).
 
 ## Data model
 `ig_hashtags`, `ig_media_obs`, `ig_audio`, `ig_audio_rank_obs`, `ig_terms` (see `app/db/models.py`). Time series use the existing `signals` and `snapshots` path with providers `instagram_hashtag` and `instagram_audio` and the metric names in `app/core/instagram.py`. No usernames and no caption text are stored.
@@ -32,8 +46,8 @@ Page: https://kabo.sh/tools/trending-instagram-audio (server-rendered; robots.tx
 - Off by default: set `INSTAGRAM_AUDIO_KABO_ENABLED=1` to run it.
 - `ig_audio_rank_obs.source` (`meta` | `kabo`) keeps sources apart; `app/services/instagram_audio.py` normalises both into `ig_audio` / `ig_audio_rank_obs`.
 
-## Merge plan (migrations)
-Migration v2 creates the ig_* tables with `create_all`, which never alters an existing table. `ig_audio_rank_obs.source` was added after v2 was written (U4b). Rule: merge the U1 and U4b PRs before ANY deploy so v2 runs once with the final shape. If U1 is ever deployed alone first, a v3 `ALTER TABLE ig_audio_rank_obs ADD COLUMN source` plus a new unique index becomes mandatory before U4b ships, otherwise `sync_audio` fails.
+## Migrations
+Migration v2 creates the ig_* tables with `create_all`, which never alters an existing table. The final shape (including `ig_audio_rank_obs.source`) shipped in one deploy of #45 and #49 together. Any later column change needs a real ALTER migration (v3).
 
 ## Hashtag totals: ignix.social (U3b, `instagram_hashtag_ignix`)
 Third-party weekly sample (https://ignix.social/trends/hashtags/instagram and 13 category pages). The site updates every Monday.
@@ -56,3 +70,9 @@ Official Graph API only. Built against the documented response shapes with a fix
 - Captions are read inside the collector only to count keywords and co-occurring hashtags (a term needs 2 mentions); @handles, URLs and emails are stripped first, and only the counts are kept. Posts without an id or a parseable timestamp are dropped. Retries are off for the run (a 429 costs one request). No usernames exist in this API, no views, no reach.
 - `app/services/instagram_media.py` `sync_media` (called by the scheduler after the run) writes `ig_hashtags`, `ig_media_obs`, `ig_terms` idempotently.
 - Stops on 400/401/403/429 so a bad token or rate limit does not spend the hashtag budget.
+
+## API, explanations, dashboard
+- `GET /api/v2/instagram/{status,overview,audio,audio/{id},hashtags,hashtags/{name},reels,topics,snapshots,snapshots/dates}` and `POST /explanations`, `GET /explanations/{id}`. Every number is `{value, type, source, n}` or `{value: null, type: "unavailable", reason}`. See the contract for shapes.
+- Explanations use local Ollama only, are grounded on stored metrics (label and source on every evidence line), refuse without calling the model when under the analytics guards, never state causes, and fall back to a deterministic summary (`ai_generated: false`) if the model is down or invents a figure.
+- Historical snapshots are the stored observations per day (`/snapshots`); signals are kept 120 days by default (`RETENTION_SIGNALS_DAYS`).
+- Reels and topics return `needs_credentials` until the Meta collector has data. Topics need 4 days of polls before any score.
