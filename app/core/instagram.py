@@ -53,3 +53,15 @@ METRICS.update({
     "audio_top_reel_median_views": ("estimate", "Median views of the top ~dozen Reels Instagram shows on the sound's page (kabo.sh sample)"),
     "audio_top_reel_like_rate": ("estimate", "Likes divided by views over those same top Reels, in percent (kabo.sh sample)"),
 })
+
+# ---- Third-party hashtag source: ignix.social (U3b). Its terms forbid automated access; Stefan overrode that rule
+# explicitly on 4 Dec 2026 ("Override and scrape it anyway (your risk call)", WhatsApp 06:09 GMT). ----
+PROVIDER_HASHTAG_IGNIX = "instagram_hashtag_ignix"
+SOURCE_IGNIX = "ignix"
+METRICS.update({
+    "hashtag_posts_total": ("estimate", "Public post count of the hashtag as read by ignix.social from Instagram, rounded (e.g. 577.9M); third-party, weekly"),
+    "hashtag_posts_weekly_growth": ("derived", "Difference between two successive weekly totals we stored (derived by us; needs 2 weeks of data and is limited by the rounding of the totals)"),
+})
+HASHTAG_RANK_PREFIX = "hashtag_rank_"   # + ignix category slug, e.g. hashtag_rank_fitness: measured, 1 is best
+UNAVAILABLE.pop("hashtag_total_posts", None)
+UNAVAILABLE["hashtag_total_posts_official"] = "The official Graph API exposes no post count; totals come only from the third-party ignix.social sample."

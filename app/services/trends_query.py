@@ -34,8 +34,15 @@ def make_window(range_: str = "7d", now: Optional[datetime] = None) -> Window:
     return Window(period, now - delta, now, range_)
 
 
+#: Providers whose rows are evergreen totals (e.g. #fitness has 578M posts every week). They feed the dedicated
+#: Instagram views and per-keyword history, never the general Trending ranking, where they would always sit on top.
+SERIES_ONLY_PROVIDERS = ("instagram_hashtag_ignix",)
+
+
 def _rows(db: Session, w: Window, topic_ids: Optional[List[int]] = None, geo: Optional[str] = None) -> List[Snapshot]:
     q = db.query(Snapshot).filter(Snapshot.period == w.period, Snapshot.bucket_start >= w.start)
+    if topic_ids is None:
+        q = q.filter(Snapshot.provider.notin_(SERIES_ONLY_PROVIDERS))
     if topic_ids is not None:
         q = q.filter(Snapshot.topic_id.in_(topic_ids))
     if geo and geo.upper() != "WW":

@@ -34,3 +34,12 @@ Page: https://kabo.sh/tools/trending-instagram-audio (server-rendered; robots.tx
 
 ## Merge plan (migrations)
 Migration v2 creates the ig_* tables with `create_all`, which never alters an existing table. `ig_audio_rank_obs.source` was added after v2 was written (U4b). Rule: merge the U1 and U4b PRs before ANY deploy so v2 runs once with the final shape. If U1 is ever deployed alone first, a v3 `ALTER TABLE ig_audio_rank_obs ADD COLUMN source` plus a new unique index becomes mandatory before U4b ships, otherwise `sync_audio` fails.
+
+## Hashtag totals: ignix.social (U3b, `instagram_hashtag_ignix`)
+Third-party weekly sample (https://ignix.social/trends/hashtags/instagram and 13 category pages). The site updates every Monday.
+**Terms override.** Ignix's Terms and Acceptable Use forbid scraping, crawling and bots. robots.txt allows /trends. Stefan Bogdanescu chose to scrape it anyway (WhatsApp, 4 Dec 2026 06:09 GMT: "Override and scrape it anyway (your risk call)"). It is his explicit decision; keep the footprint small.
+- Cadence: weekly (10080 min), about 14 requests (robots.txt, index, 13 categories), 2s apart, URL-only User-Agent, stop on 403/429. Off by default: `INSTAGRAM_HASHTAG_IGNIX_ENABLED=1`.
+- Stored: hashtag, rounded public post total (`hashtag_posts_total`, estimate), category position (`hashtag_rank_<category>`, measured ordering), size bucket in extra. Week date = the page's "Updated" Monday.
+- Never stored or parsed: the viral-reels section (creator usernames, followers, captions, thumbnails, links).
+- Growth is not published. `app/services/instagram_hashtags.py` derives weekly growth from successive stored totals (derived; needs two weeks; totals are rounded so each row carries `rounding_error` and `reliable`). The weekly archive pages hold no counts, so there is no backfill.
+- Evergreen totals are excluded from the general Trending ranking (`SERIES_ONLY_PROVIDERS`), so #fitness-type hashtags never crowd it.
