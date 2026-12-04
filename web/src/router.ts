@@ -10,6 +10,7 @@ const router = createRouter({
     { path: '/keyword/:kw', name: 'keyword', component: () => import('./views/KeywordView.vue') },
     { path: '/ask', name: 'ask', component: () => import('./views/AskView.vue') },
     { path: '/compare', name: 'compare', component: () => import('./views/CompareView.vue') },
+    { path: '/titles', name: 'titles', component: () => import('./views/TitlesView.vue') },
     { path: '/instagram', name: 'instagram', component: () => import('./views/InstagramView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
