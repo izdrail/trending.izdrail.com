@@ -3,6 +3,7 @@
 // no usernames, no views. Until Meta credentials exist this renders the
 // needs_credentials coverage note.
 import { REEL_SORTS, useInstagramStore } from '../../stores/instagram';
+import { igTag } from '../../api/instagram';
 import SectionCard from '../SectionCard.vue';
 import EmptyState from '../EmptyState.vue';
 import IgCoverage from './IgCoverage.vue';
@@ -25,8 +26,9 @@ const store = useInstagramStore();
     <IgCoverage :coverage="store.reels.coverage" :loading="store.reels.loading" :error="store.reels.error"
       :providers="store.providers">
       <EmptyState v-if="!store.reels.items.length" message="No reel samples collected for this selection." />
-      <div v-else class="overflow-x-auto -mx-1 px-1">
-        <table class="w-full text-sm">
+      <div v-else class="overflow-x-auto -mx-1 px-1 pb-1">
+        <p class="sm:hidden text-[11px] text-white/40 mb-1">Swipe sideways for more columns &rarr;</p>
+        <table class="w-full min-w-[760px] text-sm">
           <thead>
             <tr class="text-left text-[10px] uppercase tracking-wide text-white/35">
               <th class="py-2 pr-3 font-bold">Hashtag</th>
@@ -41,7 +43,7 @@ const store = useInstagramStore();
           </thead>
           <tbody class="divide-y divide-white/5">
             <tr v-for="item in store.reels.items" :key="item.hashtag">
-              <td class="py-2.5 pr-3 font-bold">#{{ item.hashtag }}</td>
+              <td class="py-2.5 pr-3 font-bold">{{ igTag(item.hashtag) }}</td>
               <td class="py-2.5 pr-3"><IgMetric :metric="item.sample_size" format="int" compact /></td>
               <td class="py-2.5 pr-3"><IgMetric :metric="item.likes_mean" compact /></td>
               <td class="py-2.5 pr-3"><IgMetric :metric="item.comments_mean" compact /></td>

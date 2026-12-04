@@ -3,6 +3,8 @@
 //  - growth: a hashtag weekly_growth object (derived pct, or unavailable with reason)
 //  - movement: an audio rank_movement metric (positive = climbed that many places)
 import { computed } from 'vue';
+import MetricBadge from '../MetricBadge.vue';
+import type { MetricType } from '../../api/types';
 import { fmtPct, growthAvailable, metricAvailable } from '../../api/instagram';
 import type { IgGrowth, IgMetric } from '../../api/instagram';
 
@@ -10,6 +12,7 @@ const props = defineProps<{
   growth?: IgGrowth | null;
   movement?: IgMetric | null;
   suffix?: string;
+  badge?: boolean;
 }>();
 
 const mode = computed(() => {
@@ -62,6 +65,7 @@ const hint = computed(() => {
       <path v-else stroke-linecap="round" stroke-linejoin="round" d="M5 12h14" />
     </svg>
     {{ text }}{{ suffix ?? '' }}
+    <MetricBadge v-if="badge" :type="(mode === 'movement' ? (movement?.type ?? 'derived') : (growth?.type ?? 'derived')) as MetricType" />
     <span v-if="unreliable" class="w-1.5 h-1.5 rounded-full bg-amber-400" title="Approximate: rounding error is large"></span>
   </span>
   <span v-else class="inline-flex items-center gap-1" :title="hint">

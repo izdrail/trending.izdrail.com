@@ -4,6 +4,7 @@
 // Until Meta credentials exist this renders the needs_credentials note.
 import { ref } from 'vue';
 import { TOPIC_SORTS, useInstagramStore } from '../../stores/instagram';
+import { igTag, fmtRound } from '../../api/instagram';
 import SectionCard from '../SectionCard.vue';
 import EmptyState from '../EmptyState.vue';
 import IgCoverage from './IgCoverage.vue';
@@ -42,7 +43,7 @@ function toggle(term: string) {
                 {{ item.term }}
               </span>
               <span class="text-xs text-white/40 truncate block">
-                {{ item.kind }} · {{ item.recent_count.value ?? 'n/a' }} recent vs {{ item.baseline_mean.value ?? 'n/a' }} baseline
+                {{ item.kind }} · {{ fmtRound(item.recent_count.value) }} recent vs {{ fmtRound(item.baseline_mean.value) }} baseline
               </span>
             </span>
             <span class="shrink-0" title="Emerging score (derived)"><IgMetric :metric="item.score" compact /></span>
@@ -52,7 +53,7 @@ function toggle(term: string) {
               :aria-label="`Mentions of ${item.term} over time`" />
             <div v-if="item.related_hashtags?.length" class="flex flex-wrap gap-1.5 mt-2">
               <span v-for="h in item.related_hashtags" :key="h"
-                class="badge bg-white/10 text-white/55 border border-white/10">#{{ h }}</span>
+                class="badge bg-white/10 text-white/55 border border-white/10">{{ igTag(h) }}</span>
             </div>
           </div>
         </li>

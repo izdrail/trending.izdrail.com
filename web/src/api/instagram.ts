@@ -273,6 +273,18 @@ export function fmtCompact(v: number | null | undefined): string {
   return String(Math.round(v * 100) / 100);
 }
 
+/** Hashtag label: API may or may not include the leading '#'; show exactly one. */
+export function igTag(h: string | null | undefined): string {
+  const t = (h ?? '').trim();
+  return t.startsWith('#') ? t : `#${t}`;
+}
+
+/** Round a display number to at most 1 decimal (never changes the underlying value). */
+export function fmtRound(v: number | null | undefined): string {
+  if (v === null || v === undefined || Number.isNaN(v)) return 'n/a';
+  return String(Math.round(v * 10) / 10);
+}
+
 export function fmtPct(v: number | null | undefined): string {
   if (v === null || v === undefined || Number.isNaN(v)) return '';
   const r = Math.round(v * 10) / 10;

@@ -3,6 +3,8 @@
 // drill-down panel with rank / reels-using history from /audio/{id}.
 import { computed, onMounted, watch } from 'vue';
 import { AUDIO_SORTS, useInstagramStore } from '../../stores/instagram';
+import MetricBadge from '../MetricBadge.vue';
+import type { MetricType } from '../../api/types';
 import SectionCard from '../SectionCard.vue';
 import EmptyState from '../EmptyState.vue';
 import IgCoverage from './IgCoverage.vue';
@@ -56,7 +58,12 @@ watch(detailItem, (item) => {
               :title="`rank (${item.rank.type}${item.rank.source ? ', ' + item.rank.source : ''})`">
               {{ item.rank.value ?? '-' }}
             </span>
-            <span class="shrink-0 w-12"><IgGrowth :movement="item.rank_movement" /></span>
+            <span class="shrink-0 w-24 flex flex-col items-start gap-0.5">
+              <span class="inline-flex items-center gap-1">
+                <span class="text-[9px] uppercase text-white/30">rank</span><MetricBadge :type="(item.rank.type ?? 'measured') as MetricType" />
+              </span>
+              <IgGrowth :movement="item.rank_movement" badge />
+            </span>
             <span class="min-w-0 flex-1">
               <span class="text-sm font-bold line-clamp-1 break-words group-hover:text-payflo-pink transition-colors block">
                 {{ item.title }}

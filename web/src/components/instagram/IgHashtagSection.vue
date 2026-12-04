@@ -3,6 +3,7 @@
 // snapshot picker, and a drill-down with total / rank history from /hashtags/{name}.
 import { computed, onMounted, watch } from 'vue';
 import { HASHTAG_SORTS, useInstagramStore } from '../../stores/instagram';
+import { igTag } from '../../api/instagram';
 import SectionCard from '../SectionCard.vue';
 import EmptyState from '../EmptyState.vue';
 import IgCoverage from './IgCoverage.vue';
@@ -59,7 +60,7 @@ function asOf(item: { total: { as_of?: string | null } }): string {
           <button class="w-full flex items-center gap-3 py-2.5 text-left group" @click="toggle(item.hashtag)">
             <span class="min-w-0 flex-1">
               <span class="text-sm font-bold line-clamp-1 break-words group-hover:text-payflo-pink transition-colors block">
-                #{{ item.hashtag }}
+                {{ igTag(item.hashtag) }}
               </span>
               <span class="text-xs text-white/40 truncate block">
                 {{ item.category ?? 'uncategorised' }} · {{ item.size_bucket }}
@@ -68,7 +69,7 @@ function asOf(item: { total: { as_of?: string | null } }): string {
             <span class="shrink-0 text-right" :title="`Total posts (rounded estimate)${asOf(item) ? `, as of ${asOf(item)}` : ''}`">
               <IgMetric :metric="item.total" compact />
             </span>
-            <span class="shrink-0 w-20 text-right"><IgGrowth :growth="item.weekly_growth" suffix="/wk" /></span>
+            <span class="shrink-0 w-28 flex justify-end"><IgGrowth :growth="item.weekly_growth" suffix="/wk" badge /></span>
           </button>
         </li>
       </ol>
@@ -80,7 +81,7 @@ function asOf(item: { total: { as_of?: string | null } }): string {
         <template v-else-if="detailItem">
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div class="min-w-0">
-              <h3 class="text-base font-black truncate">#{{ detailItem.hashtag }}</h3>
+              <h3 class="text-base font-black truncate">{{ igTag(detailItem.hashtag) }}</h3>
               <p class="text-xs text-white/40">
                 {{ detailItem.category ?? 'uncategorised' }} · {{ detailItem.size_bucket }}
               </p>
