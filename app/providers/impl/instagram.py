@@ -74,7 +74,12 @@ def build_signals(tag: str, media: List[dict], at: datetime, truncated: bool, ha
     """One poll of one hashtag -> labelled signals. Only fields the API documents are read; usernames are never available.
     A post that hides likes has no like_count: it is left out of the like mean (not counted as 0)."""
     key = "#" + tag.lower().lstrip("#")
-    media = [m for m in media if valid_media(m)]
+    seen, uniq = set(), []
+    for m in media:   # recent_media is a moving window: a post can show on two pages. Count each id once (#69).
+        if valid_media(m) and m["id"] not in seen:
+            seen.add(m["id"])
+            uniq.append(m)
+    media = uniq
     n = len(media)
     likes = [m["like_count"] for m in media if m.get("like_count") is not None]
     coms = [m["comments_count"] for m in media if m.get("comments_count") is not None]
