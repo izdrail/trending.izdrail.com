@@ -1,0 +1,101 @@
+{
+ "search": {
+  "data": [
+   {
+    "id": "17843854321000000"
+   }
+  ]
+ },
+ "page1": {
+  "data": [
+   {
+    "id": "17890000000",
+    "media_type": "VIDEO",
+    "comments_count": 10,
+    "timestamp": "2026-12-04T00:15:00+0000",
+    "permalink": "https://www.instagram.com/p/FIX0/",
+    "caption": "Morning #fitness routine, kettlebell swings and mobility work #gym",
+    "like_count": 120
+   },
+   {
+    "id": "17890000001",
+    "media_type": "IMAGE",
+    "comments_count": 2,
+    "timestamp": "2026-12-04T01:15:00+0000",
+    "permalink": "https://www.instagram.com/p/FIX1/",
+    "caption": "Kettlebell swings are the best finisher #fitness #kettlebell",
+    "like_count": 45
+   },
+   {
+    "id": "17890000002",
+    "media_type": "CAROUSEL_ALBUM",
+    "comments_count": 5,
+    "timestamp": "2026-12-04T02:15:00+0000",
+    "permalink": "https://www.instagram.com/p/FIX2/",
+    "caption": "New PR today! deadlift progress #gym #fitness"
+   },
+   {
+    "id": "17890000003",
+    "media_type": "IMAGE",
+    "comments_count": 1,
+    "timestamp": "2026-12-04T03:15:00+0000",
+    "permalink": "https://www.instagram.com/p/FIX3/",
+    "caption": "Meal prep sunday, chicken rice broccoli #mealprep #fitness",
+    "like_count": 30
+   },
+   {
+    "id": "17890000004",
+    "media_type": "VIDEO",
+    "comments_count": 22,
+    "timestamp": "2026-12-04T04:15:00+0000",
+    "permalink": "https://www.instagram.com/p/FIX4/",
+    "caption": "Kettlebell flow for beginners #kettlebell #homeworkout",
+    "like_count": 300
+   }
+  ],
+  "paging": {
+   "cursors": {
+    "before": "QVFI",
+    "after": "QVFJ"
+   },
+   "next": "https://graph.facebook.com/v21.0/17843854321000000/recent_media?access_token=REDACTED&after=QVFJ"
+  }
+ },
+ "page2": {
+  "data": [
+   {
+    "id": "17890000005",
+    "media_type": "IMAGE",
+    "comments_count": 0,
+    "timestamp": "2026-12-04T05:15:00+0000",
+    "permalink": "https://www.instagram.com/p/FIX5/",
+    "caption": "Rest day stretching #mobility",
+    "like_count": 12
+   },
+   {
+    "id": "17890000006",
+    "media_type": "VIDEO",
+    "comments_count": 14,
+    "timestamp": "2026-12-04T06:15:00+0000",
+    "permalink": "https://www.instagram.com/p/FIX6/",
+    "caption": "Kettlebell swings again #kettlebell #fitness",
+    "like_count": 210
+   },
+   {
+    "id": "17890000007",
+    "media_type": "VIDEO",
+    "comments_count": 6,
+    "timestamp": "2026-12-04T07:15:00+0000",
+    "permalink": "https://www.instagram.com/p/FIX7/",
+    "caption": "Home workout no equipment #homeworkout #fitness",
+    "like_count": 95
+   }
+  ],
+  "paging": {
+   "cursors": {
+    "before": "QVFK",
+    "after": "QVFL"
+   }
+  }
+ }
+}
