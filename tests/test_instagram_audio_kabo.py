@@ -121,3 +121,26 @@ def test_sync_audio_is_idempotent_and_keeps_source(db):
     top = db.query(IgAudio).filter(IgAudio.ig_audio_id == "1799683331046718").one()
     assert top.title == "Dilruba Dilnasheen" and top.artist.startswith("Rito Riba")
     assert db.query(SignalRow).filter(SignalRow.metric_name == "audio_new_24h").count() == 5
+
+
+def test_fixture_really_contains_locked_rows_and_they_are_skipped():
+    assert PAGE.count("audio-board__locked") == 3 and "hidden until you sign in" in PAGE and "audio-board__wall-row" in PAGE
+    # locked rows carry numbers; none of them may reach the output
+    for secret in ("464.7K", "1.2M", "2.6M"):
+        assert secret in PAGE
+    rows = kb.parse_open_rows(PAGE)
+    assert [r["rank"] for r in rows] == [1, 2, 3, 4, 5]
+    values = {s.value for s in kb.build_signals(PAGE, NOW)}
+    assert not values & {464_700.0, 9_800.0, 1_200_000.0, 9_400.0, 2_600_000.0, 9_200.0}
+
+
+def test_lock_guard_wins_even_if_a_locked_row_shows_a_title():
+    page = PAGE.replace('class="audio-board__locked"', 'class="audio-board__locked"').replace(
+        '<span aria-hidden="true" class="audio-board__redacted audio-board__title">', '<strong class="audio-board__title">Leaked</strong><span class="audio-board__redacted audio-board__title">', 1)
+    assert "Leaked" in page and all(r["title"] != "Leaked" for r in kb.parse_open_rows(page))
+
+
+def test_negative_growth_is_clamped_to_zero():
+    page = PAGE.replace("+126.4K", "-3.0K", 1)
+    sig = [s for s in kb.build_signals(page, NOW) if s.metric_name == "audio_new_24h" and s.keyword.startswith("Dilruba")][0]
+    assert sig.value == 0.0

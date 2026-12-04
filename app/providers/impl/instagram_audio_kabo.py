@@ -79,12 +79,23 @@ def parse_ranked_names(page: str) -> List[dict]:
     return []
 
 
+_LOCK_MARKERS = ("audio-board__locked", "audio-board__wall-row", "audio-board__redacted", "hidden until you sign in", "🔒")
+
+
+def _is_locked(attrs: str, row: str) -> bool:
+    """Hard guard: any row carrying a sign-in lock marker is never parsed, whatever else it contains."""
+    blob = attrs + row
+    return any(m in blob for m in _LOCK_MARKERS)
+
+
 def parse_open_rows(page: str) -> List[dict]:
     """Only the rows whose sound name is shown. Locked rows (name hidden behind sign-in) are skipped entirely."""
     out = []
-    for row in re.findall(r"<tr>(.*?)</tr>", page, re.S):
+    for attrs, row in re.findall(r"<tr([^>]*)>(.*?)</tr>", page, re.S):
+        if _is_locked(attrs, row):
+            continue
         title = re.search(r'class="audio-board__title">(.*?)</strong>', row, re.S)
-        if not title or "hidden until you sign in" in row:
+        if not title:
             continue
         rank = parse_count(_clean(_cell(row, "rank") or ""))
         link = re.search(r'href="([^"]*?/reels/audio/(\d+)/?)"', row)
@@ -130,6 +141,8 @@ def build_signals(page: str, now: Optional[datetime] = None) -> List[Signal]:
                             ("audio_top_reel_median_views", r["top_reel_median_views"]),
                             ("audio_top_reel_like_rate", r["like_rate_pct"])):
             if val is not None:
+                if metric == "audio_new_24h":
+                    val = max(0.0, val)  # a decline is not a growth figure: negative values are clamped to 0, as kabo documents
                 sigs.append(Signal(provider=PROVIDER_AUDIO_KABO, keyword=key, metric_name=metric, metric_type=MetricType.ESTIMATE,
                                    value=val, captured_at=at, geo=None, category="entertainment", source_url=url, extra=extra))
         if not names:  # rank still known from the table when the JSON-LD list is missing

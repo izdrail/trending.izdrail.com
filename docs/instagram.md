@@ -31,3 +31,6 @@ Page: https://kabo.sh/tools/trending-instagram-audio (server-rendered; robots.tx
 - Never done: rows 6+ show counts with the sound name behind a sign-in. They are not parsed and never matched to names. Cover art (Instagram CDN) is not fetched or stored.
 - Off by default: set `INSTAGRAM_AUDIO_KABO_ENABLED=1` to run it.
 - `ig_audio_rank_obs.source` (`meta` | `kabo`) keeps sources apart; `app/services/instagram_audio.py` normalises both into `ig_audio` / `ig_audio_rank_obs`.
+
+## Merge plan (migrations)
+Migration v2 creates the ig_* tables with `create_all`, which never alters an existing table. `ig_audio_rank_obs.source` was added after v2 was written (U4b). Rule: merge the U1 and U4b PRs before ANY deploy so v2 runs once with the final shape. If U1 is ever deployed alone first, a v3 `ALTER TABLE ig_audio_rank_obs ADD COLUMN source` plus a new unique index becomes mandatory before U4b ships, otherwise `sync_audio` fails.
