@@ -6,6 +6,7 @@ import asyncio
 from datetime import datetime
 from typing import Optional
 
+from app.providers.http import HttpError
 from app.providers.base import Capabilities, CollectContext, Provider
 from app.providers.dto import Article, CollectionResult, MetricType, Signal
 from app.providers.registry import register
@@ -64,6 +65,11 @@ class GdeltProvider(Provider):
                 await self.sleep(GAP_SECONDS)
             try:
                 part = await self._lookup(ctx, kw)
+            except HttpError as e:
+                errors.append(f"{kw}: {e}")
+                if e.status_code == 429:  # throttled: stop hammering, keep what earlier keywords returned
+                    break
+                continue
             except Exception as e:
                 errors.append(f"{kw}: {e}")
                 continue

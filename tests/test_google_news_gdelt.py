@@ -146,3 +146,27 @@ def test_gdelt_tolerates_empty_and_malformed_payloads():
     res = run(p.collect(ctx_for(h, keywords=["storm"])))
     assert [s.value for s in res.signals] == [0.5]
     assert [a.url for a in res.articles] == ["https://y.example/b"]
+
+
+def test_gdelt_stops_after_429_and_keeps_earlier_keywords():
+    from app.providers.impl.gdelt import GdeltProvider
+    seen = []
+
+    def h(req):
+        kw = req.url.params["query"]
+        seen.append(kw)
+        if kw == "second":
+            return httpx.Response(429, text="slow down")
+        if req.url.params["mode"] == "timelinevol":
+            return httpx.Response(200, json={"timeline": [{"series": "Volume", "data": [{"date": "20261203T100000Z", "value": 0.4}]}]})
+        return httpx.Response(200, json={"articles": []})
+
+    p = GdeltProvider()
+
+    async def nosleep(_):
+        return None
+
+    p.sleep = nosleep
+    res = run(p.collect(ctx_for(h, keywords=["first", "second", "third"])))
+    assert [s.keyword for s in res.signals] == ["first"]
+    assert "third" not in seen
