@@ -57,8 +57,8 @@ function asOf(item: { total?: { as_of?: string | null } }): string {
       <EmptyState v-if="!store.hashtags.items.length" message="No hashtags tracked for this selection." />
       <ol v-else class="divide-y divide-white/5">
         <li v-for="item in store.hashtags.items" :key="item.hashtag">
-          <button class="w-full flex items-center gap-3 py-2.5 text-left group" @click="toggle(item.hashtag)">
-            <span class="min-w-0 flex-1">
+          <button class="w-full flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-left group" @click="toggle(item.hashtag)">
+            <span class="min-w-[9rem] flex-1">
               <span class="text-sm font-bold line-clamp-1 break-words group-hover:text-payflo-pink transition-colors block">
                 {{ igTag(item.hashtag) }}
               </span>
@@ -69,7 +69,7 @@ function asOf(item: { total?: { as_of?: string | null } }): string {
             <span class="shrink-0 text-right" :title="`Total posts (rounded estimate)${asOf(item) ? `, as of ${asOf(item)}` : ''}`">
               <IgMetric :metric="item.total" compact />
             </span>
-            <span class="shrink-0 min-w-[8.5rem] flex justify-end"><IgGrowth :growth="item.weekly_growth" suffix="/wk" badge /></span>
+            <span class="shrink-0 sm:min-w-[8.5rem] flex justify-end"><IgGrowth :growth="item.weekly_growth" suffix="/wk" badge /></span>
           </button>
         </li>
       </ol>
@@ -93,11 +93,10 @@ function asOf(item: { total?: { as_of?: string | null } }): string {
             <div>
               <div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Total posts</div>
               <IgMetric :metric="detailItem.total" />
-              <div v-if="detailItem.total.rounded" class="text-[10px] text-white/30 mt-0.5">rounded estimate</div>
+              <div v-if="detailItem.total?.rounded" class="text-[10px] text-white/30 mt-0.5">rounded estimate</div>
             </div>
             <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Weekly growth</div><IgGrowth :growth="detailItem.weekly_growth" /></div>
             <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Category rank</div><IgMetric :metric="detailItem.category_rank" format="int" /></div>
-            <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Sampled posts / hour</div><IgMetric :metric="detailItem.sampled_posts_per_hour" /></div>
             <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Size bucket</div><span class="font-black">{{ detailItem.size_bucket }}</span></div>
           </div>
 
@@ -113,13 +112,6 @@ function asOf(item: { total?: { as_of?: string | null } }): string {
                 invert-y y-label="rank" aria-label="Category rank over time" />
             </div>
           </div>
-
-          <div v-if="detailItem.sample" class="grid gap-3 grid-cols-3 mt-4">
-            <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Posts / hour</div><IgMetric :metric="detailItem.sample.posts_per_hour" /></div>
-            <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Engagement mean</div><IgMetric :metric="detailItem.sample.engagement_mean" /></div>
-            <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Video share</div><IgMetric :metric="detailItem.sample.video_share" format="pct" /></div>
-          </div>
-          <p v-else class="text-xs text-white/35 mt-4">{{ detailItem.sample_reason ?? 'Media sampling (posts/hour, engagement, video share) is not available.' }}</p>
 
           <div class="mt-4">
             <IgExplanation :explanation="store.explanationFor('hashtags', detailItem.hashtag)" />

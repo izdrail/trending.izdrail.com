@@ -1,10 +1,10 @@
 // Instagram dashboard store (U9). Sections load independently so a
-// needs_credentials or failing section never blanks the others.
+// failing section never blanks the other.
 import { defineStore } from 'pinia';
 import { ig } from '../api/instagram';
 import type {
   IgAudioDetail, IgAudioItem, IgCoverage, IgExplanation, IgHashtagDetail, IgHashtagItem,
-  IgListParams, IgProviderStatus, IgRange, IgReelAgg, IgTopicItem,
+  IgListParams, IgProviderStatus, IgRange,
 } from '../api/instagram';
 
 export const IG_RANGES: { id: IgRange; label: string }[] = [
@@ -24,14 +24,6 @@ export const HASHTAG_SORTS = [
   { id: 'growth', label: 'Weekly growth' },
   { id: 'rank', label: 'Category rank' },
   { id: 'emerging', label: 'Emerging' },
-];
-export const REEL_SORTS = [
-  { id: 'engagement', label: 'Engagement' },
-  { id: 'velocity', label: 'Like velocity' },
-];
-export const TOPIC_SORTS = [
-  { id: 'emerging', label: 'Emerging score' },
-  { id: 'volume', label: 'Volume' },
 ];
 
 interface SectionState<T> {
@@ -72,13 +64,9 @@ export const useInstagramStore = defineStore('instagram', {
 
     audioSort: 'rank',
     hashtagSort: 'total',
-    reelSort: 'engagement',
-    topicSort: 'emerging',
 
     audio: blankSection<IgAudioItem>(),
     hashtags: blankSection<IgHashtagItem>(),
-    reels: blankSection<IgReelAgg>(),
-    topics: blankSection<IgTopicItem>(),
 
     snapshotDates: {} as Record<string, string[]>,
 
@@ -132,7 +120,7 @@ export const useInstagramStore = defineStore('instagram', {
       return { ...this.params, limit: 25, ...extra };
     },
 
-    async loadSection(section: 'audio' | 'hashtags' | 'reels' | 'topics') {
+    async loadSection(section: 'audio' | 'hashtags') {
       const target = this[section] as SectionState<never>;
       target.loading = true;
       target.error = null;
@@ -140,9 +128,8 @@ export const useInstagramStore = defineStore('instagram', {
       try {
         let res;
         if (section === 'audio') res = await ig.audio(this.listParams({ sort: this.audioSort }));
-        else if (section === 'hashtags') res = await ig.hashtags(this.listParams({ sort: this.hashtagSort }));
-        else if (section === 'reels') res = await ig.reels(this.listParams({ sort: this.reelSort }));
-        else res = await ig.topics(this.listParams({ sort: this.topicSort }));
+        else res = await ig.hashtags(this.listParams({ sort: this.hashtagSort }));
+
         target.items = res.items as never[];
         target.coverage = res.coverage;
       } catch (e) {
@@ -158,8 +145,6 @@ export const useInstagramStore = defineStore('instagram', {
       await Promise.all([
         this.loadSection('audio'),
         this.loadSection('hashtags'),
-        this.loadSection('reels'),
-        this.loadSection('topics'),
       ]);
     },
 

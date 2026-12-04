@@ -3,10 +3,9 @@
 // VITE_DATA_MODE=fixtures (vite.config.ts aliases this module away in live
 // builds). Fixture coverage mirrors the real provider state: kabo audio is
 // live, Ignix hashtags are partial (growth needs two weekly snapshots), and
-// Meta-backed sections (reels, topics) are needs_credentials.
 import type {
   IgAudioDetail, IgAudioItem, IgCoverage, IgEnvelope, IgGrowth, IgHashtagDetail, IgHashtagItem,
-  IgListParams, IgMetric, IgOverviewSection, IgProviderStatus, IgReelAgg, IgStatus, IgTopicItem,
+  IgListParams, IgMetric, IgOverviewSection, IgProviderStatus, IgStatus,
 } from './instagram';
 
 const now = Date.now();
@@ -30,14 +29,6 @@ const COV_AUDIO: IgCoverage = {
 const COV_HASHTAGS: IgCoverage = {
   state: 'partial', sources: ['ignix'], last_observed_at: iso(3 * H),
   note: 'Totals are Ignix estimates (rounded). Weekly growth needs two weekly snapshots, so it is unavailable for tags seen for one week only.',
-};
-const COV_REELS: IgCoverage = {
-  state: 'needs_credentials', sources: ['meta'], last_observed_at: null,
-  note: 'Reel engagement needs a connected Meta app. No credentials are configured, so no samples have been collected yet.',
-};
-const COV_TOPICS: IgCoverage = {
-  state: 'needs_credentials', sources: ['meta'], last_observed_at: null,
-  note: 'Emerging topics are derived from caption-term data, which needs a connected Meta app. Nothing has been collected yet.',
 };
 
 function env<T>(data: T, coverage?: IgCoverage): IgEnvelope<T> {
@@ -149,15 +140,7 @@ const HASHTAG_ITEMS: IgHashtagItem[] = HASHTAG_ROWS.map(([hashtag, category, tot
   weekly_growth: g,
   category_rank: m(crank, 'ignix'),
   size_bucket: bucket,
-  sampled_posts_per_hour: i < 2 ? est(840 - i * 310, 'ignix') : unavail('media sampling needs Meta credentials'),
 }));
-
-// ---------------------------------------------------------------------------
-// Reels + topics: needs_credentials, honest empty lists.
-// ---------------------------------------------------------------------------
-
-const REEL_ITEMS: IgReelAgg[] = [];
-const TOPIC_ITEMS: IgTopicItem[] = [];
 
 // ---------------------------------------------------------------------------
 // Status + overview.
@@ -166,19 +149,10 @@ const TOPIC_ITEMS: IgTopicItem[] = [];
 const STATUS_PROVIDERS: IgProviderStatus[] = [
   { provider: 'kabo', status: 'on', interval_minutes: 60, last_run_status: 'ok', last_run_at: iso(30 * 60_000), last_ok_at: iso(30 * 60_000), freshness: 'fresh', blocked_by: null },
   { provider: 'ignix', status: 'on', interval_minutes: 360, last_run_status: 'ok', last_run_at: iso(2 * H), last_ok_at: iso(3 * H), freshness: 'stale', blocked_by: null },
-  {
-    provider: 'meta', status: 'off', interval_minutes: null, last_run_status: null, last_run_at: null, last_ok_at: null,
-    freshness: 'never',
-    blocked_by: 'INSTAGRAM_ENABLED is off: no Meta app credentials configured',
-  },
 ];
 
 export const FIX_IG_STATUS: IgEnvelope<IgStatus> = env({
   providers: STATUS_PROVIDERS,
-  unavailable: {
-    reels: 'reel engagement sampling needs Meta credentials',
-    topics: 'caption-term topics need Meta credentials',
-  },
 });
 
 const overviewSection = (coverage: IgCoverage, headline: string): IgOverviewSection => ({ coverage, top: [], headline });
@@ -187,8 +161,6 @@ export const FIX_IG_OVERVIEW: IgEnvelope<{ sections: Record<string, IgOverviewSe
   sections: {
     audio: overviewSection(COV_AUDIO, 'Trending audio tracked daily from the kabo chart provider.'),
     hashtags: overviewSection(COV_HASHTAGS, 'Hashtag totals from Ignix, with weekly growth once two snapshots exist.'),
-    reels: overviewSection(COV_REELS, 'Reel engagement is paused until Meta credentials are connected.'),
-    topics: overviewSection(COV_TOPICS, 'Emerging topics are paused until Meta credentials are connected.'),
   },
 });
 
@@ -217,8 +189,6 @@ export function FIX_IG_HASHTAGS(p: IgListParams): IgEnvelope<unknown> {
   return env({ items }, COV_HASHTAGS);
 }
 
-export const FIX_IG_REELS: IgEnvelope<unknown> = env({ items: REEL_ITEMS }, COV_REELS);
-export const FIX_IG_TOPICS: IgEnvelope<unknown> = env({ items: TOPIC_ITEMS }, COV_TOPICS);
 
 export function igAudioDetailFixture(id: string): IgEnvelope<unknown> {
   const item = AUDIO_ITEMS.find((a) => a.id === id) ?? AUDIO_ITEMS[0];
@@ -259,7 +229,6 @@ export function igHashtagDetailFixture(name: string): IgEnvelope<unknown> {
       total: totalSeries.filter((x) => x.value !== null),
       rank: rankSeries.map((x) => ({ ...x, category: item.category })),
     },
-    sample: unavail('Needs the Meta hashtag sample (credentials not configured).'),
   }, COV_HASHTAGS);
 }
 

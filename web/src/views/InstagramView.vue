@@ -1,17 +1,18 @@
 <script setup lang="ts">
-// Instagram intelligence dashboard (U9): four provider-backed sections with
+// Instagram intelligence dashboard (U9): trending audio and hashtag growth, with
 // honest coverage states. Filters are local to this page - the Instagram API
 // supports range (24h..90d), category and q only, no geo.
-import { onMounted, watch } from 'vue';
+import { computed, onMounted, watch } from 'vue';
 import { IG_RANGES, useInstagramStore } from '../stores/instagram';
 import { CATEGORIES } from '../stores/filters';
 import type { IgProviderStatus } from '../api/instagram';
 import IgAudioSection from '../components/instagram/IgAudioSection.vue';
 import IgHashtagSection from '../components/instagram/IgHashtagSection.vue';
-import IgReelsSection from '../components/instagram/IgReelsSection.vue';
-import IgTopicsSection from '../components/instagram/IgTopicsSection.vue';
 
 const store = useInstagramStore();
+
+// Only the two providers this dashboard reads (kabo audio chart, ignix hashtags).
+const shownProviders = computed(() => store.providers.filter((p) => /kabo|ignix/.test(p.provider)));
 
 onMounted(() => {
   store.loadStatus();
@@ -57,12 +58,12 @@ function providerHint(p: IgProviderStatus): string {
       <div>
         <h1 class="text-2xl font-black gradient-text">Instagram intelligence</h1>
         <p class="text-xs text-white/40 mt-1">
-          Trending audio, reel engagement, hashtag growth and emerging topics. Every figure carries its source and type.
+          Trending audio and hashtag growth. Every figure carries its source and type.
         </p>
       </div>
       <div class="flex flex-wrap gap-1.5" aria-label="Provider status">
         <span v-if="store.statusLoading" class="text-xs text-white/35">Checking providers…</span>
-        <span v-for="p in store.providers" :key="p.provider" class="badge gap-1"
+        <span v-for="p in shownProviders" :key="p.provider" class="badge gap-1"
           :class="providerClass(p)" :title="providerHint(p)">
           <span class="font-black">{{ p.provider }}</span>
           <span class="opacity-70">{{ p.blocked_by ? 'off' : p.freshness ?? 'unknown' }}</span>
@@ -97,9 +98,5 @@ function providerHint(p: IgProviderStatus): string {
 
     <IgAudioSection />
     <IgHashtagSection />
-    <div class="grid gap-5 lg:grid-cols-2">
-      <IgReelsSection />
-      <IgTopicsSection />
-    </div>
   </div>
 </template>
