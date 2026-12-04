@@ -24,7 +24,7 @@ const gOk = computed(() => growthAvailable(props.growth));
 const mOk = computed(() => metricAvailable(props.movement));
 
 const dir = computed<'up' | 'down' | 'flat'>(() => {
-  const v = mode.value === 'movement' ? (props.movement?.value ?? 0) : (props.growth?.pct ?? 0);
+  const v = mode.value === 'movement' ? (props.movement?.value ?? 0) : (props.growth?.value ?? 0);
   if (v > 0.05) return 'up';
   if (v < -0.05) return 'down';
   return 'flat';
@@ -35,7 +35,7 @@ const text = computed(() => {
     const v = Math.abs(Math.round(props.movement?.value ?? 0));
     return dir.value === 'flat' ? '0' : String(v);
   }
-  return fmtPct(props.growth?.pct);
+  return fmtPct(props.growth?.value);
 });
 
 const unreliable = computed(() =>
@@ -49,7 +49,7 @@ const hint = computed(() => {
   if (!gOk.value) return props.growth?.reason ?? 'Not available';
   const g = props.growth!;
   const bits = [`weekly growth ${text.value} (${g.type}${g.source ? `, ${g.source}` : ''})`];
-  if (g.weeks != null) bits.push(`${g.weeks} weeks of snapshots`);
+  if (g.n != null) bits.push(`${g.n} weeks of snapshots`);
   if (unreliable.value) bits.push(`rounding error ${g.rounding_error}: treat as approximate`);
   return bits.join(' · ');
 });

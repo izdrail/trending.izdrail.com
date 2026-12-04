@@ -42,7 +42,8 @@ export interface IgMetric {
 export interface IgGrowth {
   type: 'derived' | 'unavailable';
   source?: string | null;
-  pct?: number | null;
+  /** Weekly growth in percent (API field `value`). */
+  value?: number | null;
   delta?: number | null;
   reliable?: boolean;
   rounding_error?: number | null;
@@ -71,7 +72,7 @@ export interface IgAudioItem {
 
 export interface IgAudioDetail extends IgAudioItem {
   series: { rank: IgPoint[]; reels_using: IgPoint[] };
-  snapshots: { date: string; rank: number | null }[];
+  snapshots: { date: string; rank: number | null; source?: string }[];
 }
 
 export interface IgHashtagItem {
@@ -86,23 +87,29 @@ export interface IgHashtagItem {
 
 export interface IgHashtagDetail extends IgHashtagItem {
   series: { total: IgPoint[]; rank: IgPoint[] };
+  /** Meta sample block when present; the API sends an unavailable metric until Meta is configured. */
   sample?: {
-    posts_per_hour: IgMetric;
-    engagement_mean: IgMetric;
-    video_share: IgMetric;
+    posts_per_hour?: IgMetric;
+    engagement_mean?: IgMetric;
+    video_share?: IgMetric;
   } | null;
+  /** Why the sample block is absent (from the API's unavailable `sample` metric). */
+  sample_reason?: string | null;
 }
 
 export interface IgReelAgg {
   hashtag: string;
+  polled_at?: string | null;
   sample_size: IgMetric;
+  reel_count: IgMetric;
+  reel_share: IgMetric;
   likes_mean: IgMetric;
   comments_mean: IgMetric;
   engagement_mean: IgMetric;
-  video_share: IgMetric;
   like_velocity: IgMetric;
-  views: IgMetric;
-  engagement_rate: IgMetric;
+  /** Always unavailable for public media (see the API's `unavailable` block). */
+  views?: IgMetric;
+  engagement_rate?: IgMetric;
 }
 
 export interface IgTopicItem {
@@ -180,8 +187,35 @@ function normalizeList<T>(env: IgEnvelope<unknown>): IgListResult<T> {
   return { items, coverage, meta: env?.meta ?? {} };
 }
 
-function normalizeDetail<T extends object>(env: IgEnvelope<T>): T {
-  return env?.data ?? ({} as T);
+const asArr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+const stripHash = (s: string) => s.replace(/^#+/, '');
+
+/** Detail endpoints return { item, series, snapshots }. Flatten to one object; every nested read is guarded. */
+function flattenDetail(env: IgEnvelope<unknown>, what: string): Record<string, unknown> {
+  const d = (env?.data ?? {}) as { item?: Record<string, unknown> | null; series?: Record<string, unknown>; snapshots?: unknown; sample?: IgMetric };
+  if (!d.item) {
+    throw new Error(env?.meta?.coverage?.note ?? `No observations for this ${what} in the selected range.`);
+  }
+  return { ...d.item, series: d.series ?? {}, snapshots: asArr(d.snapshots), sample: d.sample };
+}
+
+function normalizeAudioDetail(env: IgEnvelope<unknown>): IgAudioDetail {
+  const f = flattenDetail(env, 'sound');
+  const s = (f.series ?? {}) as Record<string, unknown>;
+  return { ...(f as unknown as IgAudioDetail), series: { rank: asArr(s.rank), reels_using: asArr(s.reels_using) }, snapshots: asArr(f.snapshots) };
+}
+
+function normalizeHashtagDetail(env: IgEnvelope<unknown>): IgHashtagDetail {
+  const f = flattenDetail(env, 'hashtag');
+  const s = (f.series ?? {}) as Record<string, unknown>;
+  const sample = f.sample as (IgMetric & Record<string, unknown>) | null | undefined;
+  const sampleBlock = sample && sample.type !== 'unavailable' && !('reason' in sample && sample.value === null) ? (sample as IgHashtagDetail['sample']) : null;
+  return {
+    ...(f as unknown as IgHashtagDetail),
+    series: { total: asArr(s.total), rank: asArr(s.rank) },
+    sample: sampleBlock,
+    sample_reason: sampleBlock ? null : (sample?.reason ?? null),
+  };
 }
 
 export interface IgListParams {
@@ -215,8 +249,8 @@ export const ig = {
   },
 
   async audioDetail(id: string, p: IgListParams): Promise<IgAudioDetail> {
-    if (IG_DATA_MODE === 'fixtures') return Promise.resolve(igAudioDetailFixture(id));
-    return normalizeDetail(await api.get(`${BASE}/audio/${encodeURIComponent(id)}${qs({ ...p })}`));
+    if (IG_DATA_MODE === 'fixtures') return Promise.resolve(normalizeAudioDetail(igAudioDetailFixture(id)));
+    return normalizeAudioDetail(await api.get(`${BASE}/audio/${encodeURIComponent(id)}${qs({ range: p.range })}`));
   },
 
   async hashtags(p: IgListParams): Promise<IgListResult<IgHashtagItem>> {
@@ -225,8 +259,8 @@ export const ig = {
   },
 
   async hashtagDetail(name: string, p: IgListParams): Promise<IgHashtagDetail> {
-    if (IG_DATA_MODE === 'fixtures') return Promise.resolve(igHashtagDetailFixture(name));
-    return normalizeDetail(await api.get(`${BASE}/hashtags/${encodeURIComponent(name)}${qs({ ...p })}`));
+    if (IG_DATA_MODE === 'fixtures') return Promise.resolve(normalizeHashtagDetail(igHashtagDetailFixture(name)));
+    return normalizeHashtagDetail(await api.get(`${BASE}/hashtags/${encodeURIComponent(stripHash(name))}${qs({ range: p.range })}`));
   },
 
   async reels(p: IgListParams): Promise<IgListResult<IgReelAgg>> {
@@ -253,8 +287,8 @@ export const ig = {
 
   /** Ask for an explanation for a section key (audio id / hashtag name). */
   async explain(section: string, key: string): Promise<IgExplanation> {
-    if (IG_DATA_MODE === 'fixtures') return Promise.resolve(igExplanationFixture(section, key));
-    const env = await api.post<IgEnvelope<IgExplanation>>(`${BASE}/explanations`, { section, key });
+    if (IG_DATA_MODE === 'fixtures') return Promise.resolve(igExplanationFixture(section, section === 'hashtags' ? stripHash(key) : key));
+    const env = await api.post<IgEnvelope<IgExplanation>>(`${BASE}/explanations`, { section, key: section === 'hashtags' ? stripHash(key) : key });
     return env?.data ?? { state: 'insufficient_data', reason: 'empty response' };
   },
 };
@@ -297,5 +331,5 @@ export function metricAvailable(m: IgMetric | null | undefined): m is IgMetric {
 }
 
 export function growthAvailable(g: IgGrowth | null | undefined): boolean {
-  return !!g && g.type !== 'unavailable' && g.pct !== null && g.pct !== undefined && !Number.isNaN(g.pct);
+  return !!g && g.type !== 'unavailable' && g.value !== null && g.value !== undefined && !Number.isNaN(g.value);
 }

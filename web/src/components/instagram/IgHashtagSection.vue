@@ -29,8 +29,8 @@ watch(detailItem, (item) => {
   if (item?.hashtag) store.loadExplanation('hashtags', item.hashtag);
 });
 
-function asOf(item: { total: { as_of?: string | null } }): string {
-  const at = item.total.as_of;
+function asOf(item: { total?: { as_of?: string | null } }): string {
+  const at = item.total?.as_of;
   return at ? new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
 }
 </script>
@@ -69,7 +69,7 @@ function asOf(item: { total: { as_of?: string | null } }): string {
             <span class="shrink-0 text-right" :title="`Total posts (rounded estimate)${asOf(item) ? `, as of ${asOf(item)}` : ''}`">
               <IgMetric :metric="item.total" compact />
             </span>
-            <span class="shrink-0 w-28 flex justify-end"><IgGrowth :growth="item.weekly_growth" suffix="/wk" badge /></span>
+            <span class="shrink-0 min-w-[8.5rem] flex justify-end"><IgGrowth :growth="item.weekly_growth" suffix="/wk" badge /></span>
           </button>
         </li>
       </ol>
@@ -119,7 +119,7 @@ function asOf(item: { total: { as_of?: string | null } }): string {
             <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Engagement mean</div><IgMetric :metric="detailItem.sample.engagement_mean" /></div>
             <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Video share</div><IgMetric :metric="detailItem.sample.video_share" format="pct" /></div>
           </div>
-          <p v-else class="text-xs text-white/35 mt-4">Media sampling (posts/hour, engagement, video share) needs Meta credentials.</p>
+          <p v-else class="text-xs text-white/35 mt-4">{{ detailItem.sample_reason ?? 'Media sampling (posts/hour, engagement, video share) is not available.' }}</p>
 
           <div class="mt-4">
             <IgExplanation :explanation="store.explanationFor('hashtags', detailItem.hashtag)" />

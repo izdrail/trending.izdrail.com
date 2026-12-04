@@ -55,12 +55,12 @@ watch(detailItem, (item) => {
           <button class="w-full flex items-center gap-3 py-2.5 text-left group"
             :class="{ 'opacity-55': item.in_latest_list === false }" @click="toggle(item.id)">
             <span class="w-7 text-center text-sm font-black text-white/40 shrink-0"
-              :title="`rank (${item.rank.type}${item.rank.source ? ', ' + item.rank.source : ''})`">
-              {{ item.rank.value ?? '-' }}
+              :title="`rank (${item.rank?.type ?? 'unavailable'}${item.rank?.source ? ', ' + item.rank.source : ''})`">
+              {{ item.rank?.value ?? '-' }}
             </span>
             <span class="shrink-0 w-24 flex flex-col items-start gap-0.5">
               <span class="inline-flex items-center gap-1">
-                <span class="text-[9px] uppercase text-white/30">rank</span><MetricBadge :type="(item.rank.type ?? 'measured') as MetricType" />
+                <span class="text-[9px] uppercase text-white/30">rank</span><MetricBadge :type="(item.rank?.type ?? 'measured') as MetricType" />
               </span>
               <IgGrowth :movement="item.rank_movement" badge />
             </span>
@@ -73,8 +73,6 @@ watch(detailItem, (item) => {
                 <template v-if="item.in_latest_list === false"> · dropped off the latest list</template>
               </span>
             </span>
-            <span v-if="item.new_24h.value" class="badge bg-pink-500/20 text-pink-300 border border-pink-500/30 shrink-0"
-              title="New on the chart in the last 24h">new</span>
             <span class="hidden sm:flex items-center gap-3 shrink-0 text-xs text-white/60">
               <span title="Reels using this sound"><IgMetric :metric="item.reels_using" compact /></span>
               <span title="Like rate"><IgMetric :metric="item.like_rate" format="pct" compact /></span>
@@ -100,7 +98,7 @@ watch(detailItem, (item) => {
             <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Rank</div><IgMetric :metric="detailItem.rank" format="int" /></div>
             <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Movement</div><IgGrowth :movement="detailItem.rank_movement" /></div>
             <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Reels using</div><IgMetric :metric="detailItem.reels_using" /></div>
-            <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">New 24h</div><IgMetric :metric="detailItem.new_24h" format="int" /></div>
+            <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">New reels (24h)</div><IgMetric :metric="detailItem.new_24h" format="int" /></div>
             <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Top reel median views</div><IgMetric :metric="detailItem.top_reel_median_views" /></div>
             <div><div class="text-[10px] uppercase tracking-wide text-white/35 mb-1">Like rate</div><IgMetric :metric="detailItem.like_rate" format="pct" /></div>
           </div>

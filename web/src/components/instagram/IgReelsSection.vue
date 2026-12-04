@@ -36,9 +36,9 @@ const store = useInstagramStore();
               <th class="py-2 pr-3 font-bold">Likes mean</th>
               <th class="py-2 pr-3 font-bold">Comments mean</th>
               <th class="py-2 pr-3 font-bold">Engagement mean</th>
-              <th class="py-2 pr-3 font-bold">Video share</th>
+              <th class="py-2 pr-3 font-bold">Reels</th>
+              <th class="py-2 pr-3 font-bold">Reel share</th>
               <th class="py-2 pr-3 font-bold">Like velocity</th>
-              <th class="py-2 pr-3 font-bold">Views</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-white/5">
@@ -48,12 +48,13 @@ const store = useInstagramStore();
               <td class="py-2.5 pr-3"><IgMetric :metric="item.likes_mean" compact /></td>
               <td class="py-2.5 pr-3"><IgMetric :metric="item.comments_mean" compact /></td>
               <td class="py-2.5 pr-3"><IgMetric :metric="item.engagement_mean" compact /></td>
-              <td class="py-2.5 pr-3"><IgMetric :metric="item.video_share" format="pct" compact /></td>
+              <td class="py-2.5 pr-3"><IgMetric :metric="item.reel_count" format="int" compact /></td>
+              <td class="py-2.5 pr-3"><IgMetric :metric="item.reel_share" format="share" compact /></td>
               <td class="py-2.5 pr-3"><IgMetric :metric="item.like_velocity" compact /></td>
-              <td class="py-2.5 pr-3"><IgMetric :metric="item.views" compact /></td>
             </tr>
           </tbody>
         </table>
+        <p class="text-[11px] text-white/35 mt-2">Views and engagement rate are not available for public media. Means come from a sample of public Reels.</p>
       </div>
     </IgCoverage>
   </SectionCard>

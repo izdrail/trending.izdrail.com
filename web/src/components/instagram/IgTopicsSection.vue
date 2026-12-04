@@ -43,7 +43,7 @@ function toggle(term: string) {
                 {{ item.term }}
               </span>
               <span class="text-xs text-white/40 truncate block">
-                {{ item.kind }} · {{ fmtRound(item.recent_count.value) }} recent vs {{ fmtRound(item.baseline_mean.value) }} baseline
+                {{ item.kind }} · {{ fmtRound(item.recent_count?.value) }} recent vs {{ fmtRound(item.baseline_mean?.value) }} baseline
               </span>
             </span>
             <span class="shrink-0" title="Emerging score (derived)"><IgMetric :metric="item.score" compact /></span>

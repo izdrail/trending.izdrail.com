@@ -9,7 +9,7 @@ import type { MetricType } from '../../api/types';
 
 const props = withDefaults(defineProps<{
   metric: IgMetric | null | undefined;
-  format?: 'compact' | 'int' | 'pct';
+  format?: 'compact' | 'int' | 'pct' | 'share';
   compact?: boolean;
   showSource?: boolean;
 }>(), { format: 'compact', compact: false, showSource: true });
@@ -18,6 +18,7 @@ const ok = computed(() => metricAvailable(props.metric));
 const text = computed(() => {
   if (!ok.value) return '';
   const v = props.metric!.value as number;
+  if (props.format === 'share') return `${Math.round(v * 1000) / 10}%`;
   if (props.format === 'pct') return `${Math.round(v * 10) / 10}%`;
   if (props.format === 'int') return Math.round(v).toLocaleString();
   return fmtCompact(v);

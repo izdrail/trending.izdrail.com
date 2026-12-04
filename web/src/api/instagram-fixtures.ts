@@ -124,22 +124,22 @@ const AUDIO_ITEMS: IgAudioItem[] = [...AUDIO_TOP, ...AUDIO_REST].map(audioItem);
 // ---------------------------------------------------------------------------
 
 const growth = (pct: number, delta: number, weeks: number, roundingError: number): IgGrowth =>
-  ({ type: 'derived', source: 'ignix', pct, delta, reliable: roundingError < 0.5, rounding_error: roundingError, n: weeks });
-const noGrowth: IgGrowth = { type: 'unavailable', reason: 'needs two weekly snapshots' };
+  ({ type: 'derived', source: 'ignix', value: pct, delta, reliable: roundingError < 0.5, rounding_error: roundingError, n: weeks });
+const noGrowth: IgGrowth = { type: 'unavailable', value: null, reason: 'Needs two weekly snapshots.' } as IgGrowth;
 
 const HASHTAG_ROWS: [string, string, number, string, number, IgGrowth][] = [
-  ['photography', 'entertainment', 577_900_000, 'huge', 1, growth(2.4, 13_600_000, 2, 0.12)],
-  ['gym', 'sports', 305_400_000, 'huge', 1, growth(5.1, 14_900_000, 2, 0.08)],
-  ['booktok', 'entertainment', 209_800_000, 'huge', 2, growth(11.8, 22_100_000, 2, 0.31)],
-  ['aiart', 'ai', 12_300_000, 'large', 1, noGrowth],
-  ['vanlife', 'travel', 8_900_000, 'large', 1, noGrowth],
-  ['heatpump', 'environment', 412_000, 'medium', 1, noGrowth],
-  ['laravel', 'software-development', 388_000, 'medium', 1, noGrowth],
-  ['ukfood', 'entertainment', 96_400, 'medium', 2, noGrowth],
-  ['indiehackers', 'business', 51_200, 'small', 1, noGrowth],
-  ['retrocomputing', 'technology', 12_800, 'small', 2, noGrowth],
-  ['seedstarting', 'environment', 6_400, 'small', 3, noGrowth],
-  ['sourdough', 'entertainment', 1_230_000_000 / 1000, 'medium', 4, noGrowth],
+  ['#photography', 'entertainment', 577_900_000, 'huge', 1, growth(2.4, 13_600_000, 2, 0.12)],
+  ['#gym', 'sports', 305_400_000, 'huge', 1, growth(5.1, 14_900_000, 2, 0.08)],
+  ['#booktok', 'entertainment', 209_800_000, 'huge', 2, growth(11.8, 22_100_000, 2, 0.31)],
+  ['#aiart', 'ai', 12_300_000, 'large', 1, noGrowth],
+  ['#vanlife', 'travel', 8_900_000, 'large', 1, noGrowth],
+  ['#heatpump', 'environment', 412_000, 'medium', 1, noGrowth],
+  ['#laravel', 'software-development', 388_000, 'medium', 1, noGrowth],
+  ['#ukfood', 'entertainment', 96_400, 'medium', 2, noGrowth],
+  ['#indiehackers', 'business', 51_200, 'small', 1, noGrowth],
+  ['#retrocomputing', 'technology', 12_800, 'small', 2, noGrowth],
+  ['#seedstarting', 'environment', 6_400, 'small', 3, noGrowth],
+  ['#sourdough', 'entertainment', 1_230_000_000 / 1000, 'medium', 4, noGrowth],
 ];
 
 const HASHTAG_ITEMS: IgHashtagItem[] = HASHTAG_ROWS.map(([hashtag, category, total, bucket, crank, g], i) => ({
@@ -202,25 +202,25 @@ export function FIX_IG_AUDIO(p: IgListParams): IgEnvelope<unknown> {
   if (q) items = items.filter((a) => a.title.toLowerCase().includes(q) || (a.artist ?? '').toLowerCase().includes(q));
   if (p.sort === 'new') items = [...items].sort((a, b) => (b.new_24h.value ?? 0) - (a.new_24h.value ?? 0));
   items = items.slice(0, p.limit ?? 25);
-  return env({ items, coverage: COV_AUDIO }, COV_AUDIO);
+  return env({ items }, COV_AUDIO);
 }
 
 export function FIX_IG_HASHTAGS(p: IgListParams): IgEnvelope<unknown> {
   let items = HASHTAG_ITEMS;
   const q = (p.q ?? '').trim().toLowerCase();
-  if (q) items = items.filter((h) => h.hashtag.includes(q));
+  if (q) items = items.filter((h) => h.hashtag.includes(q.replace(/^#/, '')));
   if (p.category && p.category !== 'all') items = items.filter((h) => h.category === p.category);
   if (p.sort === 'growth') {
-    items = [...items].sort((a, b) => (b.weekly_growth.pct ?? -Infinity) - (a.weekly_growth.pct ?? -Infinity));
+    items = [...items].sort((a, b) => (b.weekly_growth.value ?? -Infinity) - (a.weekly_growth.value ?? -Infinity));
   }
   items = items.slice(0, p.limit ?? 25);
-  return env({ items, coverage: COV_HASHTAGS }, COV_HASHTAGS);
+  return env({ items }, COV_HASHTAGS);
 }
 
-export const FIX_IG_REELS: IgEnvelope<unknown> = env({ items: REEL_ITEMS, coverage: COV_REELS }, COV_REELS);
-export const FIX_IG_TOPICS: IgEnvelope<unknown> = env({ items: TOPIC_ITEMS, coverage: COV_TOPICS }, COV_TOPICS);
+export const FIX_IG_REELS: IgEnvelope<unknown> = env({ items: REEL_ITEMS }, COV_REELS);
+export const FIX_IG_TOPICS: IgEnvelope<unknown> = env({ items: TOPIC_ITEMS }, COV_TOPICS);
 
-export function igAudioDetailFixture(id: string): IgAudioDetail {
+export function igAudioDetailFixture(id: string): IgEnvelope<unknown> {
   const item = AUDIO_ITEMS.find((a) => a.id === id) ?? AUDIO_ITEMS[0];
   const rankIdx = (item.rank.value ?? 10) - 1;
   const rankSeries: { t: string; value: number | null }[] = [];
@@ -237,13 +237,14 @@ export function igAudioDetailFixture(id: string): IgAudioDetail {
   const snapshots = [];
   for (let d = 6; d >= 0; d--) {
     const p = rankSeries[rankSeries.length - 1 - d];
-    snapshots.push({ date: p.t.slice(0, 10), rank: p.value });
+    snapshots.push({ date: p.t.slice(0, 10), rank: p.value, source: 'kabo' });
   }
-  return { ...item, series: { rank: rankSeries, reels_using: reelsSeries }, snapshots };
+  return env({ item, series: { rank: rankSeries.filter((x) => x.value !== null).map((x) => ({ ...x, source: 'kabo' })), reels_using: reelsSeries.filter((x) => x.value !== null) }, snapshots }, COV_AUDIO);
 }
 
-export function igHashtagDetailFixture(name: string): IgHashtagDetail {
-  const item = HASHTAG_ITEMS.find((h) => h.hashtag === name) ?? HASHTAG_ITEMS[0];
+export function igHashtagDetailFixture(name: string): IgEnvelope<unknown> {
+  const bare = name.replace(/^#+/, '');
+  const item = HASHTAG_ITEMS.find((h) => h.hashtag === `#${bare}`) ?? HASHTAG_ITEMS[0];
   const total = item.total.value ?? 100_000;
   const totalSeries: { t: string; value: number | null }[] = [];
   const rankSeries: { t: string; value: number | null }[] = [];
@@ -252,11 +253,14 @@ export function igHashtagDetailFixture(name: string): IgHashtagDetail {
     totalSeries.push({ t: iso(w * WEEK), value: w === 5 ? null : Math.round(total * f) });
     rankSeries.push({ t: iso(w * WEEK), value: Math.max(1, (item.category_rank.value ?? 1) + (w > 4 ? 2 : 0) - (w < 2 ? 1 : 0)) });
   }
-  return {
-    ...item,
-    series: { total: totalSeries, rank: rankSeries },
-    sample: null, // needs Meta credentials
-  };
+  return env({
+    item,
+    series: {
+      total: totalSeries.filter((x) => x.value !== null),
+      rank: rankSeries.map((x) => ({ ...x, category: item.category })),
+    },
+    sample: unavail('Needs the Meta hashtag sample (credentials not configured).'),
+  }, COV_HASHTAGS);
 }
 
 export function igSnapshotDatesFixture(section: string): string[] {
