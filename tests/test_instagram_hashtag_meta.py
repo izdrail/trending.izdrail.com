@@ -168,3 +168,23 @@ def test_429_costs_one_request_and_retries_restored():
     with pytest.raises(RuntimeError):
         run(get_provider(ig.PROVIDER_HASHTAG).collect(c))
     assert len(calls) == 1 and c.http.retries == before
+
+
+def test_post_repeated_across_pages_counted_once_and_sync_survives(db):
+    dup = dict(FX["page1"]["data"][0])
+    media = FX["page1"]["data"] + [dup] + FX["page2"]["data"]
+    sigs = ii.build_signals("fitness", media, AT, False, "178")
+    assert sigs[0].value == 8 and len(sigs[0].extra["media"]) == 8
+    from app.providers.dto import CollectionResult
+    save_result(db, CollectionResult(signals=sigs))
+    assert sync_media(db)["media_obs"] == 8
+    assert sync_media(db)["media_obs"] == 0
+
+
+def test_sync_handles_duplicate_ids_already_stored_in_a_signal(db):
+    media = FX["page1"]["data"]
+    sigs = ii.build_signals("fitness", media, AT, False, "178")
+    sigs[0].extra["media"] = sigs[0].extra["media"] + [dict(sigs[0].extra["media"][0])]   # an old signal written before the fix
+    from app.providers.dto import CollectionResult
+    save_result(db, CollectionResult(signals=sigs))
+    assert sync_media(db)["media_obs"] == 5

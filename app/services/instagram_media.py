@@ -38,6 +38,7 @@ def sync_media(db: Session) -> Dict[str, int]:
         for m in extra.get("media") or []:
             if m["id"] in have:
                 continue
+            have.add(m["id"])
             db.add(IgMediaObs(ig_media_id=m["id"], hashtag_id=h.id, media_type=m.get("type"), like_count=m.get("likes"),
                               comments_count=m.get("comments"), posted_at=_ts(m.get("posted_at")),
                               permalink=m.get("permalink"), observed_at=r.captured_at))
