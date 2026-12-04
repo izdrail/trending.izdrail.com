@@ -43,3 +43,6 @@ Third-party weekly sample (https://ignix.social/trends/hashtags/instagram and 13
 - Never stored or parsed: the viral-reels section (creator usernames, followers, captions, thumbnails, links).
 - Growth is not published. `app/services/instagram_hashtags.py` derives weekly growth from successive stored totals (derived; needs two weeks; totals are rounded so each row carries `rounding_error` and `reliable`). The weekly archive pages hold no counts, so there is no backfill.
 - Evergreen totals are excluded from the general Trending ranking (`SERIES_ONLY_PROVIDERS`), so #fitness-type hashtags never crowd it.
+
+## Analytics (U2, `app/services/instagram_analytics.py`)
+Pure functions over (time, value) series, all labelled derived: `growth` (delta, pct, per hour; pct is None below a base of 1), `acceleration` (needs 3 points), `zscore` (needs 5 points and a non-flat history), `momentum` (needs 2 windows), `rank_movement`, `emerging_score` (Poisson-style lift, needs 4 points and 5 recent mentions). Each returns None, never 0, when the data cannot support a number, and reports `n`.
