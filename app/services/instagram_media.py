@@ -12,6 +12,14 @@ from app.db.models import IgHashtag, IgMediaObs, IgTerm, SignalRow
 from app.providers.impl.instagram import parse_ts
 
 
+def _ts(v):
+    """Old stored rows may hold a bad timestamp: store NULL rather than fail every later sync."""
+    try:
+        return parse_ts(v) if v else None
+    except (ValueError, TypeError):
+        return None
+
+
 def sync_media(db: Session) -> Dict[str, int]:
     made = {"hashtags": 0, "media_obs": 0, "terms": 0}
     rows = (db.query(SignalRow).filter(SignalRow.provider == PROVIDER_HASHTAG, SignalRow.metric_name == "sample_size")
@@ -31,7 +39,7 @@ def sync_media(db: Session) -> Dict[str, int]:
             if m["id"] in have:
                 continue
             db.add(IgMediaObs(ig_media_id=m["id"], hashtag_id=h.id, media_type=m.get("type"), like_count=m.get("likes"),
-                              comments_count=m.get("comments"), posted_at=parse_ts(m["posted_at"]) if m.get("posted_at") else None,
+                              comments_count=m.get("comments"), posted_at=_ts(m.get("posted_at")),
                               permalink=m.get("permalink"), observed_at=r.captured_at))
             made["media_obs"] += 1
         have_t = {(t, k) for t, k in db.query(IgTerm.term, IgTerm.kind).filter(IgTerm.hashtag_id == h.id, IgTerm.observed_at == r.captured_at)}
