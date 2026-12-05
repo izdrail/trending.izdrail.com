@@ -26,6 +26,12 @@ def tracked_keywords(db: Session, env: Optional[Dict[str, str]] = None, limit: i
     for k in env.get("TRACKED_KEYWORDS", "").split(","):
         add(k)
     try:
+        from app.db.models import WatchlistKeyword
+        for (k,) in db.query(WatchlistKeyword.keyword).all():
+            add(k)
+    except Exception:
+        pass
+    try:
         for i in tq.ranked_topics(db, "7d", None, None, "trending", limit):
             add(i["topic"])
     except Exception:

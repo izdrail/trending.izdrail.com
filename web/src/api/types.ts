@@ -104,3 +104,17 @@ export interface AskResult {
   interpreted: { category: string | null; range: string; kind: string };
   basis?: string;
 }
+
+export interface WatchlistItem { keyword: string; slug: string; created_at: string }
+
+export interface AlertItem {
+  id: number; kind: string; keyword: string; slug: string; message: string;
+  zscore: number | null; growth_pct: number | null; read: boolean; detected_at: string;
+}
+export interface AlertsData { items: AlertItem[]; unread: number }
+
+export interface BriefingTopic { topic: string; slug: string; score?: number; growth_pct: number | null; anomaly?: boolean }
+export interface Briefing {
+  date: string; text: string; llm_status: string; generated_at?: string;
+  topics?: BriefingTopic[]; rising?: BriefingTopic[];
+}

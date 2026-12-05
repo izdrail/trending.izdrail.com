@@ -72,6 +72,12 @@ async def chat_endpoint(body: ChatIn, db: Session = Depends(get_db)):
     return _env(await chat.answer(db, body.message, [t.model_dump() for t in body.history]), db)
 
 
+@router.get("/briefing")
+def briefing_endpoint(db: Session = Depends(get_db)):
+    from app.ai import briefing as briefing_mod
+    return _env(briefing_mod.latest_briefing(db), db)
+
+
 @router.get("/discovery")
 def discovery_endpoint(range: str = Query("7d", pattern=RANGES), category: Optional[str] = None,
                        geo: Optional[str] = None, limit: int = Query(10, ge=1, le=50), db: Session = Depends(get_db)):

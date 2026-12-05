@@ -35,6 +35,7 @@ class Scheduler:
         self._task: Optional[asyncio.Task] = None
         self._stop = asyncio.Event()
         self._last_prune: Optional[datetime] = None
+        self._last_insights_day = None
 
     # ---- state helpers -------------------------------------------------
     def _recent_runs(self, db: Session, name: str, limit: int = 12) -> List[ProviderRun]:
@@ -130,6 +131,7 @@ class Scheduler:
         await asyncio.gather(*(self.run_provider(n) for n in due))
         if due:
             self.maintenance(now)
+        await self.maybe_daily_insights(now)
         if self._last_prune is None or now - self._last_prune >= timedelta(hours=12):
             self._last_prune = now
             self.prune(now)
@@ -153,10 +155,37 @@ class Scheduler:
             rollup_recent(db, now)
             from app.services.topics import backfill_categories
             backfill_categories(db)
+            from app.services.watchlist import detect_spikes
+            detect_spikes(db, now)
         except Exception:
             logger.exception("rollup/categorise failed")
         finally:
             db.close()
+
+    async def maybe_daily_insights(self, now: Optional[datetime] = None) -> bool:
+        """Once per day (after AI_DAILY_INSIGHTS_HOUR UTC, default 6): generate the daily briefing and
+        pre-warm explanations for the fastest risers on local Ollama. Cached in ai_insights; failures are
+        recorded there as deterministic fallbacks, never raised."""
+        now = now or datetime.utcnow()
+        if self._env.get("AI_DAILY_INSIGHTS_ENABLED", "true").strip().lower() in ("0", "false", "no", "off"):
+            return False
+        try:
+            hour = int(self._env.get("AI_DAILY_INSIGHTS_HOUR", "6"))
+        except ValueError:
+            hour = 6
+        if now.hour < hour or self._last_insights_day == now.date():
+            return False
+        self._last_insights_day = now.date()
+        from app.ai import briefing
+        db = self._session_factory()
+        try:
+            await briefing.generate_daily(db, now=now)
+            await briefing.prewarm_analyses(db, n=5)
+        except Exception:
+            logger.exception("daily insights failed")
+        finally:
+            db.close()
+        return True
 
     # ---- loop ----------------------------------------------------------
     async def _loop(self, tick_seconds: int) -> None:

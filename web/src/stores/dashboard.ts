@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { data } from '../api';
-import type { Envelope, TrendingItem, Article, Question, SocialItem, AiDiscoveryItem } from '../api/types';
+import type { Envelope, TrendingItem, Article, Question, SocialItem, AiDiscoveryItem, Briefing } from '../api/types';
 import { useFiltersStore } from './filters';
 
 interface Section<T> { env: Envelope<T> | null; loading: boolean; error: string | null }
@@ -16,6 +16,7 @@ export const useDashboardStore = defineStore('dashboard', {
     social: blank<SocialItem[]>(),
     discovery: blank<AiDiscoveryItem[]>(),
     newsVolume: blank<{ points: [string, number][] }>(),
+    briefing: blank<Briefing | null>(),
   }),
   actions: {
     async loadAll() {
@@ -30,6 +31,7 @@ export const useDashboardStore = defineStore('dashboard', {
         [this.social, () => data.social(p)],
         [this.discovery, () => data.aiDiscovery()],
         [this.newsVolume, () => data.newsVolume({ ...p, q: f.q || undefined })],
+        [this.briefing, () => data.briefing()],
       ];
       await Promise.all(jobs.map(async ([section, fn]) => {
         section.loading = true;

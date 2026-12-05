@@ -4,7 +4,7 @@
 import { api, qs } from './client';
 import type {
   Envelope, TrendingItem, Article, Question, SocialItem, KeywordDetail,
-  Series, CompareSeries, AiDiscoveryItem, AskResult,
+  Series, CompareSeries, AiDiscoveryItem, AskResult, WatchlistItem, AlertsData, Briefing,
 } from './types';
 import {
   FIX_TRENDING, FIX_RISING, FIX_DECLINING, FIX_NEWS, FIX_QUESTIONS, FIX_SOCIAL,
@@ -79,5 +79,26 @@ export const data = {
   compare(keywords: string[], p: ListParams): Promise<Envelope<{ series: CompareSeries[] }>> {
     if (DATA_MODE === 'fixtures') return Promise.resolve(compareFixture(keywords));
     return api.get(`/api/v2/compare${qs({ ...p, keywords: keywords.join(',') })}`);
+  },
+  briefing(): Promise<Envelope<Briefing | null>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve({ data: null, meta: { generated_at: '', sources: [] } } as unknown as Envelope<Briefing | null>);
+    return api.get('/api/v2/ai/briefing');
+  },
+  watchlist(): Promise<Envelope<WatchlistItem[]>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve({ data: [], meta: { generated_at: '', sources: [] } } as unknown as Envelope<WatchlistItem[]>);
+    return api.get('/api/v2/watchlist');
+  },
+  addWatch(keyword: string): Promise<Envelope<WatchlistItem>> {
+    return api.post('/api/v2/watchlist', { keyword });
+  },
+  removeWatch(keyword: string): Promise<Envelope<{ removed: string }>> {
+    return api.del(`/api/v2/watchlist/${encodeURIComponent(keyword)}`);
+  },
+  alerts(): Promise<Envelope<AlertsData>> {
+    if (DATA_MODE === 'fixtures') return Promise.resolve({ data: { items: [], unread: 0 }, meta: { generated_at: '', sources: [] } } as unknown as Envelope<AlertsData>);
+    return api.get('/api/v2/alerts');
+  },
+  markAlertsRead(ids?: number[]): Promise<Envelope<{ marked: number }>> {
+    return api.post('/api/v2/alerts/read', ids && ids.length ? { ids } : {});
   },
 };

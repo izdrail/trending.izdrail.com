@@ -217,3 +217,28 @@ class IgTerm(Base):
         UniqueConstraint("term", "kind", "hashtag_id", "observed_at", name="uq_ig_term"),
         Index("ix_ig_terms_term_time", "term", "observed_at"),
     )
+
+
+# ---- Watchlist & alerts (#83). In-app only: nothing is emailed or sent outbound. ----
+
+class WatchlistKeyword(Base):
+    __tablename__ = "watchlist_keywords"
+    id = Column(Integer, primary_key=True)
+    keyword = Column(String(200), nullable=False, unique=True)
+    slug = Column(String(200), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+    id = Column(Integer, primary_key=True)
+    dedupe_key = Column(String(300), nullable=False, unique=True)  # kind:slug:YYYY-MM-DD, one alert per topic per day
+    kind = Column(String(40), nullable=False)       # spike
+    keyword = Column(String(200), nullable=False)
+    slug = Column(String(200), nullable=False, index=True)
+    message = Column(Text, nullable=False)
+    zscore = Column(Float)
+    growth_pct = Column(Float)
+    read = Column(Integer, default=0, nullable=False)  # 0 unread, 1 read
+    detected_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    __table_args__ = (Index("ix_alerts_detected", "detected_at"),)

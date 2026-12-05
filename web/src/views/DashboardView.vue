@@ -2,6 +2,7 @@
 import { onMounted, watch } from 'vue';
 import { useDashboardStore } from '../stores/dashboard';
 import { useFiltersStore } from '../stores/filters';
+import { useWatchlistStore } from '../stores/watchlist';
 import SectionCard from '../components/SectionCard.vue';
 import EmptyState from '../components/EmptyState.vue';
 import TrendingList from '../components/TrendingList.vue';
@@ -12,8 +13,9 @@ import NewsVolumeChart from '../components/charts/NewsVolumeChart.vue';
 
 const d = useDashboardStore();
 const filters = useFiltersStore();
+const w = useWatchlistStore();
 
-onMounted(() => d.loadAll());
+onMounted(() => { d.loadAll(); w.load(); });
 watch(() => [filters.geo, filters.category, filters.range], () => d.loadAll());
 
 function ago(isoDate: string | null): string {
@@ -98,6 +100,76 @@ function ago(isoDate: string | null): string {
       <SectionCard title="News volume" subtitle="Coverage over the selected period" :sources="d.newsVolume.env?.meta.sources">
         <EmptyState v-if="d.newsVolume.error" :error="d.newsVolume.error" />
         <NewsVolumeChart v-else :points="d.newsVolume.env?.data.points ?? []" :loading="d.newsVolume.loading" />
+      </SectionCard>
+    </div>
+
+    <div class="grid gap-5 lg:grid-cols-2">
+      <SectionCard title="AI daily briefing" subtitle="Generated once a day on the local AI (Ollama)">
+        <EmptyState v-if="d.briefing.loading || d.briefing.error || !d.briefing.env?.data"
+          :loading="d.briefing.loading" :error="d.briefing.error"
+          message="No briefing yet. It is generated once a day after the morning collection run." />
+        <div v-else>
+          <p class="text-sm text-white/80 leading-relaxed whitespace-pre-line">{{ d.briefing.env.data.text }}</p>
+          <div class="text-xs text-white/40 mt-2">
+            generated {{ ago(d.briefing.env.data.generated_at ?? null) }}
+            <span v-if="d.briefing.env.data.llm_status !== 'ok'"> · fallback summary ({{ d.briefing.env.data.llm_status }})</span>
+          </div>
+          <div v-if="d.briefing.env.data.rising?.length" class="flex flex-wrap gap-1.5 mt-3">
+            <router-link v-for="r in d.briefing.env.data.rising" :key="r.slug"
+              :to="{ name: 'keyword', params: { kw: r.topic } }"
+              class="badge bg-payflo-purple/20 text-payflo-purple border border-payflo-purple/30 hover:bg-payflo-purple/30 transition-colors">
+              {{ r.topic }}<span v-if="r.growth_pct != null">&nbsp;+{{ r.growth_pct }}%</span>
+            </router-link>
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Watchlist & alerts" subtitle="Spike notifications for the keywords you watch">
+        <form class="flex gap-2 mb-3" @submit.prevent="w.add()">
+          <input v-model="w.newKeyword" type="text" maxlength="80" placeholder="Watch a keyword..."
+            class="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white/90 placeholder-white/30 focus:outline-none focus:border-payflo-purple/50" />
+          <button type="submit"
+            class="px-3 py-1.5 rounded-lg text-sm font-bold bg-payflo-purple/80 hover:bg-payflo-purple transition-colors">Watch</button>
+        </form>
+        <div v-if="w.error" class="text-xs text-red-400 mb-2">{{ w.error }}</div>
+        <div v-if="w.items?.data?.length" class="flex flex-wrap gap-1.5 mb-3">
+          <span v-for="k in w.items.data" :key="k.slug"
+            class="badge bg-white/10 text-white/70 border border-white/10 inline-flex items-center gap-1.5">
+            <router-link :to="{ name: 'keyword', params: { kw: k.keyword } }" class="hover:text-payflo-pink transition-colors">{{ k.keyword }}</router-link>
+            <button type="button" class="text-white/40 hover:text-red-400 transition-colors" title="Stop watching"
+              @click="w.remove(k.keyword)">&times;</button>
+          </span>
+        </div>
+        <p v-else-if="!w.loading" class="text-xs text-white/40 mb-3">Nothing watched yet. Watched keywords are collected every run and scanned for spikes.</p>
+        <div v-if="w.alerts?.data" class="border-t border-white/10 pt-3">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-white/60">
+              Alerts<span v-if="w.alerts.data.unread"> · {{ w.alerts.data.unread }} unread</span>
+            </span>
+            <div class="flex items-center gap-3">
+              <a href="/api/v2/digest?format=markdown" target="_blank" rel="noopener"
+                class="text-xs text-white/40 hover:text-payflo-pink transition-colors">Daily digest</a>
+              <button v-if="w.alerts.data.unread" type="button"
+                class="text-xs text-white/40 hover:text-payflo-pink transition-colors" @click="w.markAllRead()">Mark all read</button>
+            </div>
+          </div>
+          <EmptyState v-if="!w.alerts.data.items.length" message="No alerts. A spike on a watched keyword shows up here." />
+          <ul v-else class="space-y-2">
+            <li v-for="a in w.alerts.data.items.slice(0, 6)" :key="a.id" class="flex items-start gap-2">
+              <span class="badge shrink-0 mt-0.5 border"
+                :class="a.read ? 'bg-white/5 text-white/40 border-white/10' : 'bg-payflo-pink/20 text-payflo-pink border-payflo-pink/30'">
+                {{ a.kind }}
+              </span>
+              <div class="min-w-0">
+                <router-link :to="{ name: 'keyword', params: { kw: a.keyword } }"
+                  class="text-sm hover:text-payflo-pink transition-colors" :class="a.read ? 'text-white/50' : 'text-white/90'">
+                  {{ a.message }}
+                </router-link>
+                <div class="text-xs text-white/30">{{ ago(a.detected_at) }}</div>
+              </div>
+            </li>
+          </ul>
+        </div>
       </SectionCard>
     </div>
 

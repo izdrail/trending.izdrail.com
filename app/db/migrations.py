@@ -21,9 +21,16 @@ def _v2_instagram(engine: Engine) -> None:
     Base.metadata.create_all(bind=engine)
 
 
+def _v3_watchlist_alerts(engine: Engine) -> None:
+    """Additive: watchlist_keywords + alerts (create_all skips tables that already exist)."""
+    import app.db.models  # noqa: F401
+    Base.metadata.create_all(bind=engine)
+
+
 MIGRATIONS: List[Tuple[int, Callable[[Engine], None]]] = [
     (1, _v1_initial),
     (2, _v2_instagram),
+    (3, _v3_watchlist_alerts),
 ]
 
 
