@@ -1,5 +1,6 @@
 """Provider status + freshness. Read-only except the admin-gated manual run."""
 import os
+import re
 from datetime import datetime
 from typing import Optional
 
@@ -9,7 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.db.models import ProviderRun
 from app.db.session import get_db
+from app.providers.proxy import PROXIED
 from app.providers.registry import all_providers, get_provider, provider_status
+
+_RUNTIME_BLOCK_RE = re.compile(r"blocked|403|429", re.I)
 
 router = APIRouter(prefix="/api/v1", tags=["providers"])
 
@@ -37,11 +41,19 @@ def list_providers(db: Session = Depends(get_db)):
             elif r.status == "ok":
                 break
         last = runs[0] if runs else None
+        runtime_blocked = bool(p.blocker is None and failures >= 3 and last is not None
+                               and last.error and _RUNTIME_BLOCK_RE.search(last.error))
+        blocker = p.blocker
+        if runtime_blocked:
+            blocker = (f"Runtime blocked: the last {failures} runs failed ({(last.error or '')[:160]})."
+                       + (f" Set {PROXIED[p.name]} (or TRENDING_SCRAPE_PROXY) to route this provider through an egress proxy."
+                          if p.name in PROXIED else ""))
         out.append({
             "name": p.name,
             "display_name": p.display_name,
             "status": provider_status(p).value,
-            "blocker": p.blocker,
+            "blocker": blocker,
+            "runtime_blocked": runtime_blocked,
             "capabilities": {k: v for k, v in vars(p.capabilities).items() if v} if hasattr(p.capabilities, "__dict__") else {},
             "terms_note": p.terms_note,
             "interval_minutes": p.default_interval_minutes,
