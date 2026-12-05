@@ -187,3 +187,32 @@ def test_healthy_provider_not_marked_runtime_blocked(db, clean_registry):
     with TestClient(create_app(start_scheduler=False)) as c:
         data = {p["name"]: p for p in c.get("/api/v1/providers").json()["providers"]}
     assert data["a"]["runtime_blocked"] is False
+
+
+def test_rate_limited_provider_surfaced_without_proxy_hint(db, clean_registry):
+    """#86: sustained 429s read as rate limited (longer interval, earlier data kept), never a proxy suggestion."""
+    from app.db.models import ProviderRun
+
+    class G(Provider):
+        name, display_name = "gdelt", "GDELT"
+        capabilities = Capabilities(news=True)
+
+        async def collect(self, ctx):
+            return CollectionResult()
+
+    clean_registry.register(G)
+    now = datetime.utcnow()
+    for i in range(4):
+        db.add(ProviderRun(provider="gdelt", started_at=now, finished_at=now, status="failed", items=0,
+                           error="RuntimeError: AI: GET https://api.gdeltproject.org/api/v2/doc/doc -> 429"))
+    db.commit()
+    with TestClient(create_app(start_scheduler=False)) as c:
+        data = {p["name"]: p for p in c.get("/api/v1/providers").json()["providers"]}
+    g = data["gdelt"]
+    assert g["runtime_blocked"] is True
+    assert "Rate limited" in g["blocker"] and "PROXY" not in g["blocker"]
+
+
+def test_gdelt_runs_on_a_long_interval():
+    from app.providers.impl.gdelt import GdeltProvider
+    assert GdeltProvider.default_interval_minutes >= 480

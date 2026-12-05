@@ -29,8 +29,10 @@ class GdeltProvider(Provider):
     name = "gdelt"
     display_name = "GDELT news volume"
     capabilities = Capabilities(news=True, interest_history=True)
-    default_interval_minutes = 120
-    terms_note = "GDELT DOC 2.0 (free, attribution to GDELT). Volume is the percent of all monitored news matching the query (measured)."
+    default_interval_minutes = 720  # GDELT 429s datacenter IPs under any real cadence; 12h plus scheduler backoff
+    terms_note = ("GDELT DOC 2.0 (free, attribution to GDELT). Volume is the percent of all monitored news matching the query "
+                  "(measured). GDELT aggressively rate limits datacenter IPs (429), so this provider runs on a long interval "
+                  "with backoff and keeps earlier data when throttled; no proxy or paid route is used.")
     max_keywords_per_run = 5
     sleep = staticmethod(asyncio.sleep)
 

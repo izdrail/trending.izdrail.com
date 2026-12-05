@@ -45,9 +45,13 @@ def list_providers(db: Session = Depends(get_db)):
                                and last.error and _RUNTIME_BLOCK_RE.search(last.error))
         blocker = p.blocker
         if runtime_blocked:
-            blocker = (f"Runtime blocked: the last {failures} runs failed ({(last.error or '')[:160]})."
-                       + (f" Set {PROXIED[p.name]} (or TRENDING_SCRAPE_PROXY) to route this provider through an egress proxy."
-                          if p.name in PROXIED else ""))
+            if "429" in (last.error or "") and "403" not in (last.error or ""):
+                blocker = (f"Rate limited upstream: the last {failures} runs failed ({(last.error or '')[:160]}). "
+                           "The provider runs on a longer interval with backoff and keeps earlier data.")
+            else:
+                blocker = (f"Runtime blocked: the last {failures} runs failed ({(last.error or '')[:160]})."
+                           + (f" Set {PROXIED[p.name]} (or TRENDING_SCRAPE_PROXY) to route this provider through an egress proxy."
+                              if p.name in PROXIED else ""))
         out.append({
             "name": p.name,
             "display_name": p.display_name,
