@@ -65,7 +65,9 @@ def extract_subject(db: Session, message: str) -> Optional[str]:
     """A named topic/entity the user asks about: a known topic name in the text, else the phrase after about/on/for/who is."""
     from app.ai.grounding import topics_mentioned
     cat_words = {w for syns in SYNONYMS.values() for w in syns} | set(CATEGORIES) | {l.lower() for l in CATEGORIES.values()}
-    known = [t for t in topics_mentioned(db, message, 1) if t.name.lower() not in cat_words]
+    # "#technology" is a hashtag topic, but in "trending in technology today?" the user means the category:
+    # compare names without the leading '#', so category words are never mistaken for a named subject.
+    known = [t for t in topics_mentioned(db, message, 1) if t.name.lower().lstrip("#") not in cat_words]
     if known:
         return known[0].name
     m = SUBJECT_RE.search(message.strip())

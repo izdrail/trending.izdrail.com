@@ -196,3 +196,12 @@ def test_rising_question_on_young_dataset_falls_back_honestly(db):
     r = asyncio.run(ask_mod.ask(db, "What is rising this week?", client=None, now=now))
     assert r["has_data"] and r["note"] and "enough history" in r["answer"] and "New console launch" in r["answer"]
     assert r["llm_status"] == "not_called" and r["interpreted"]["kind"] == "rising"
+
+
+def test_category_word_not_mistaken_for_hashtag_subject(db):
+    """'what is trending in technology today?' must not extract the '#technology' hashtag topic as the subject."""
+    from app.db.models import Topic
+    db.add(Topic(slug="technology", name="#technology", category="uncategorised"))
+    db.commit()
+    from app.ai import ask as ask_mod
+    assert ask_mod.extract_subject(db, "what is trending in technology today?") is None
