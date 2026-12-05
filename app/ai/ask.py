@@ -238,6 +238,7 @@ async def ask(db: Session, message: str, client: Optional[OllamaClient] = None, 
                 "basis": "stored rows only; scores are derived, not search volumes"}
     res = await grounded_text(
         ev, f"Answer the user's question in at most 4 sentences using only the evidence. Name items by title, never by tag or id. "
+            f"Never start a sentence with a label like 'Topic:' or 'Item:'. "
             f"Write in plain, friendly language for a general reader; do not mention scores, rankings numbers or percentages. "
             f"Question: {message[:500]}\n"
             "Answer with what the evidence has. Do not mention missing data, unavailable figures or what you cannot say, "

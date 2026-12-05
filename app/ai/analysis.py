@@ -31,8 +31,10 @@ async def analyze(db: Session, keyword: str, range_: str = "30d", client: Option
     ev = build_evidence(db, topic, range_)
     if ev.empty:
         return {"keyword": keyword, "topic": topic.name, "has_data": False, "message": NO_DATA, "sources": []}
-    why = await grounded_text(ev, "In 3 sentences max, explain why this topic is trending using only the evidence: "
-                                  "what the numbers show and which news headlines relate. If the evidence cannot say why, say so.",
+    why = await grounded_text(ev, f"In 3 sentences max, explain why '{topic.name}' is trending using only the evidence: "
+                                  "what the numbers show and which news headlines relate. Always call the topic by its name; "
+                                  "never call it by a provider or platform name (those are sources, not the topic). "
+                                  "If the evidence cannot say why, say so.",
                               client, _fallback_summary(ev), inline_tags=False)
     news = await grounded_text(ev, "Summarise the news headlines in the evidence in 2 sentences. If there are none, say no news is stored.",
                                client, "News headlines: " + "; ".join(f.text for f in ev.facts if f.type == "article")
