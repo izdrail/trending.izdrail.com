@@ -60,6 +60,20 @@ class GdeltProvider(Provider):
     async def search(self, ctx: CollectContext, keyword: str, geo: Optional[str] = None) -> CollectionResult:
         return await self._lookup(ctx, keyword)
 
+    async def lookup_articles(self, ctx: CollectContext, keyword: str, timespan: str = "7d") -> CollectionResult:
+        """Article links only (one request, no volume timeline). Used by the live keyword news search, which must
+        answer in seconds; `search` stays the slow two-request form."""
+        res = CollectionResult()
+        art = await ctx.http.get_json(URL, params={"query": keyword, "mode": "artlist", "format": "json",
+                                                   "maxrecords": 50, "sort": "datedesc", "timespan": timespan})
+        for a in (art or {}).get("articles", []):
+            if a.get("url") and a.get("title"):
+                res.articles.append(Article(provider=self.name, url=a["url"], title=a["title"], source=a.get("domain"),
+                                            published_at=_dt(a.get("seendate")), keyword=keyword,
+                                            language=(a.get("language") or "")[:10] or None,
+                                            extra={"sourcecountry": a.get("sourcecountry"), "via": "live_search"}))
+        return res
+
     async def collect(self, ctx: CollectContext) -> CollectionResult:
         out, errors = CollectionResult(), []
         for i, kw in enumerate(ctx.keywords[: self.max_keywords_per_run]):

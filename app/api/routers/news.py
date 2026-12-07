@@ -3,11 +3,14 @@ from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.categories import CATEGORIES
 from app.db.session import get_db
 from app.services import news as svc
+from app.services import news_live
 
 router = APIRouter(prefix="/api/v2", tags=["news"])
 RANGE = Query("7d", pattern="^(24h|7d|30d|90d|12m)$")
@@ -23,11 +26,43 @@ def get_news(q: Optional[str] = None, category: Optional[str] = None, geo: Optio
              lang: Optional[str] = Query(None, min_length=2, max_length=5), range: str = RANGE,
              date_from: Optional[date] = Query(None, alias="from"), date_to: Optional[date] = Query(None, alias="to"),
              sort: str = Query("latest", pattern="^(latest|trending)$"), limit: int = Query(20, ge=1, le=100),
-             db: Session = Depends(get_db)):
+             live: bool = False, db: Session = Depends(get_db)):
     _check_category(category)
+    extra = {}
+    if live and q and q.strip():  # opt-in: fetch the keyword live when stored hits are few
+        try:
+            extra["live"] = news_live.live_search(db, q, geo)
+        except news_live.RateLimited as e:
+            return JSONResponse(status_code=429, headers={"Retry-After": str(e.retry_after)}, content={"error": str(e)})
     start, end = svc.resolve_window(range, date_from, date_to)
     items = svc.list_news(db, q, category, geo, lang, start, end, sort, limit)
-    return svc.envelope(db, items, geo, range, category, q=q, sort=sort, count=len(items))
+    return svc.envelope(db, items, geo, range, category, q=q, sort=sort, count=len(items), **extra)
+
+
+class NewsSearch(BaseModel):
+    q: str = Field(min_length=1, max_length=120)
+    geo: Optional[str] = Field(None, min_length=2, max_length=2)
+    lang: Optional[str] = Field(None, min_length=2, max_length=5)
+    range: str = Field("7d", pattern="^(24h|7d|30d|90d|12m)$")
+    sort: str = Field("latest", pattern="^(latest|trending)$")
+    limit: int = Field(30, ge=1, le=100)
+    refresh: bool = False  # fetch live even when enough stored results exist
+
+
+@router.post("/news/search")
+def search_news(body: NewsSearch, db: Session = Depends(get_db)):
+    """Keyword news search. Answers from stored articles; with fewer than 10 stored hits (or refresh) it first fetches
+    the keyword live from Google News RSS and GDELT, cached 15 min per keyword."""
+    q = news_live.clean_keyword(body.q)
+    if not q:
+        raise HTTPException(status_code=422, detail="Keyword is empty")
+    try:
+        live = news_live.live_search(db, q, body.geo, force=body.refresh)
+    except news_live.RateLimited as e:
+        return JSONResponse(status_code=429, headers={"Retry-After": str(e.retry_after)}, content={"error": str(e)})
+    start, end = svc.resolve_window(body.range, None, None)
+    items = svc.list_news(db, q, None, None, body.lang, start, end, body.sort, body.limit)
+    return svc.envelope(db, items, body.geo, body.range, None, q=q, sort=body.sort, count=len(items), live=live)
 
 
 @router.get("/news/volume")
