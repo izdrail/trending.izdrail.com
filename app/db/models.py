@@ -249,3 +249,10 @@ class TradingSocialSnapshot(Base):
     __tablename__ = "trading_social_snapshots"
     at = Column(DateTime, primary_key=True)
     payload = Column(Text, nullable=False)
+
+
+class TradingWatchlist(Base):
+    """Symbols the Trading panel tracks (chart + forum mention history). Collector pages ApeWisdom until each is found."""
+    __tablename__ = "trading_watchlist"
+    symbol = Column(String(10), primary_key=True)
+    added_at = Column(DateTime, default=datetime.utcnow, nullable=False)

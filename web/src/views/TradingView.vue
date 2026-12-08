@@ -16,6 +16,9 @@ const equity = ref<any>(null);
 const mentions = ref<any[]>([]);
 const signals = ref<any[]>([]);
 const bars = ref<any>(null);
+const watchlist = ref<string[]>([]);
+const newSymbol = ref('');
+const history = ref<any>(null);
 const ai = ref<any>(null);
 const errors = ref<Record<string, string>>({});
 let poll: number | undefined;
@@ -25,6 +28,17 @@ async function load<T>(key: string, path: string, set: (v: T) => void) {
   catch (e: any) { errors.value[key] = e.message; }
 }
 const loadBars = () => load('bars', `bars?symbol=${encodeURIComponent(symbol.value)}&range=${range.value}`, (v) => (bars.value = v));
+const loadHistory = () => load('history', `mentions/history?symbol=${encodeURIComponent(symbol.value)}&range=${range.value}`, (v) => (history.value = v));
+async function addSymbol() {
+  const sym = newSymbol.value.trim().toUpperCase();
+  if (!sym) return;
+  try { const r: any = await api.post(`${B}/watchlist`, { symbol: sym }); watchlist.value = r.symbols; symbol.value = sym; newSymbol.value = ''; delete errors.value.watchlist; }
+  catch (e: any) { errors.value.watchlist = e.message; }
+}
+async function removeSymbol(sym: string) {
+  try { const r: any = await api.del(`${B}/watchlist/${encodeURIComponent(sym)}`); watchlist.value = r.symbols; if (symbol.value === sym) symbol.value = watchlist.value[0] ?? 'SPY'; }
+  catch (e: any) { errors.value.watchlist = e.message; }
+}
 const loadEquity = () => load('equity', `equity?range=${range.value === '1D' ? '1D' : range.value}`, (v) => (equity.value = v));
 
 onMounted(async () => {
@@ -36,10 +50,11 @@ onMounted(async () => {
     load<any>('mentions', 'mentions?limit=15', (v) => (mentions.value = v.mentions)),
     load<any>('signals', 'signals', (v) => (signals.value = v.signals)),
     load('ai', 'ai', (v) => (ai.value = v)),
-    loadBars(), loadEquity(),
+    load<any>('watchlist', 'watchlist', (v) => (watchlist.value = v.symbols)),
+    loadBars(), loadEquity(), loadHistory(),
   ]);
 });
-watch([symbol, range], () => { loadBars(); loadEquity(); });
+watch([symbol, range], () => { loadBars(); loadEquity(); loadHistory(); });
 onBeforeUnmount(() => window.clearTimeout(poll));
 
 async function runAi() {
@@ -54,6 +69,16 @@ async function runAi() {
 const money = (v: any) => (v == null ? '-' : Number(v).toLocaleString(undefined, { style: 'currency', currency: 'USD' }));
 const pct = (v: any) => (v == null ? '-' : `${(Number(v) * 100).toFixed(2)}%`);
 
+const mentionOpt = computed(() => {
+  const h = history.value?.snapshots ?? [];
+  return {
+    grid: { left: 44, right: 16, top: 24, bottom: 30 },
+    tooltip: { trigger: 'axis' },
+    xAxis: { type: 'category', data: h.map((r: any) => r.at.slice(5, 16).replace('T', ' ')) },
+    yAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } } },
+    series: [{ type: 'line', name: 'Mentions', data: h.map((r: any) => r.mentions), showSymbol: false, lineStyle: { width: 1.5, color: '#f59e0b' } }],
+  };
+});
 const candle = computed(() => {
   const b = bars.value?.bars ?? [];
   const ind = bars.value?.indicators ?? {};
@@ -110,6 +135,20 @@ const radar = computed(() => {
       </div>
     </div>
 
+    <div class="flex flex-wrap items-center gap-2" aria-label="Watchlist">
+      <span class="text-xs text-white/40">Watchlist</span>
+      <span v-for="w in watchlist" :key="w" class="inline-flex items-center rounded-full text-xs font-bold"
+        :class="symbol === w ? 'bg-payflo-purple/40 text-white' : 'bg-white/5 text-white/60'">
+        <button class="pl-3 pr-1 py-1" @click="symbol = w">{{ w }}</button>
+        <button class="pr-2 pl-1 py-1 text-white/40 hover:text-white" :aria-label="`Remove ${w}`" @click="removeSymbol(w)">x</button>
+      </span>
+      <form class="inline-flex gap-1" @submit.prevent="addSymbol">
+        <input v-model="newSymbol" class="input !w-24 !py-1 uppercase" aria-label="Add ticker" maxlength="10" placeholder="Add ticker" />
+        <button class="px-3 py-1 text-xs font-bold rounded-lg bg-white/10" type="submit">Add</button>
+      </form>
+      <span v-if="errors.watchlist" class="text-xs text-amber-300" role="alert">{{ errors.watchlist }}</span>
+    </div>
+
     <div v-if="errors.account" class="glass-card text-amber-300 text-sm" role="alert">Account unavailable: {{ errors.account }}</div>
     <div v-else class="grid grid-cols-2 md:grid-cols-4 gap-3">
       <div class="glass-card !p-4"><div class="text-xs text-white/40">Equity</div><div class="text-xl font-black">{{ money(account?.equity) }}</div></div>
@@ -122,6 +161,10 @@ const radar = computed(() => {
       <SectionCard :title="`${symbol} candles`" subtitle="Alpaca IEX bars, delayed. Daily bars can be stale.">
         <Chart :option="candle" :empty="!bars?.bars?.length" height="340px" aria-label="Candlestick chart" />
         <p v-if="errors.bars" class="text-xs text-amber-300">{{ errors.bars }}</p>
+      </SectionCard>
+      <SectionCard :title="`${symbol} forum mentions`" subtitle="r/wsb, /biz/, r/stocks combined. Zero means not listed.">
+        <Chart :option="mentionOpt" :empty="!history?.snapshots?.length" height="340px" aria-label="Mention history" />
+        <p v-if="errors.history" class="text-xs text-amber-300">{{ errors.history }}</p>
       </SectionCard>
       <SectionCard title="Paper equity" :subtitle="`Range ${range}`">
         <Chart :option="equityOpt" :empty="!equity?.equity?.length" height="340px" aria-label="Equity curve" />

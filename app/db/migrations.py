@@ -33,11 +33,21 @@ def _v4_trading_social(engine: Engine) -> None:
     Base.metadata.create_all(bind=engine)
 
 
+def _v5_trading_watchlist(engine: Engine) -> None:
+    """Additive: trading_watchlist, seeded with SPY."""
+    import app.db.models  # noqa: F401
+    Base.metadata.create_all(bind=engine)
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO trading_watchlist (symbol, added_at) SELECT 'SPY', :t WHERE NOT EXISTS "
+                          "(SELECT 1 FROM trading_watchlist WHERE symbol = 'SPY')"), {"t": datetime.utcnow()})
+
+
 MIGRATIONS: List[Tuple[int, Callable[[Engine], None]]] = [
     (1, _v1_initial),
     (2, _v2_instagram),
     (3, _v3_watchlist_alerts),
     (4, _v4_trading_social),
+    (5, _v5_trading_watchlist),
 ]
 
 
