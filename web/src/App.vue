@@ -15,6 +15,7 @@ const NAV = [
   { name: 'compare', label: 'Compare', icon: 'M3 17l6-6 4 4 8-8M15 7h6v6' },
   { name: 'instagram', label: 'Instagram', icon: 'M4 8h3l2-3h6l2 3h3v11H4V8zM12 15.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM17.5 10.5h.01' },
   { name: 'news', label: 'News', icon: 'M5 4h11a2 2 0 012 2v13H7a2 2 0 01-2-2V4zM18 8h2v9a2 2 0 01-2 2M8 8h6M8 12h6M8 16h4' },
+  { name: 'trading', label: 'Trading', icon: 'M3 17l6-6 4 4 8-8M3 21h18' },
   { name: 'titles', label: 'Titles', icon: 'M4 6h16M4 12h16M4 18h10' },
 ];
 </script>

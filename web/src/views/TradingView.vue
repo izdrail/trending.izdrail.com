@@ -1,0 +1,171 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { api } from '../api/client';
+import Chart from '../components/Chart.vue';
+import SectionCard from '../components/SectionCard.vue';
+
+const B = '/api/v2/trading';
+const RANGES = ['1D', '1W', '1M', '1Y', '5Y'];
+const symbol = ref('SPY');
+const range = ref('1M');
+const status = ref<any>(null);
+const account = ref<any>(null);
+const positions = ref<any[]>([]);
+const orders = ref<any[]>([]);
+const equity = ref<any>(null);
+const mentions = ref<any[]>([]);
+const signals = ref<any[]>([]);
+const bars = ref<any>(null);
+const ai = ref<any>(null);
+const errors = ref<Record<string, string>>({});
+let poll: number | undefined;
+
+async function load<T>(key: string, path: string, set: (v: T) => void) {
+  try { set(await api.get<T>(`${B}/${path}`)); delete errors.value[key]; }
+  catch (e: any) { errors.value[key] = e.message; }
+}
+const loadBars = () => load('bars', `bars?symbol=${encodeURIComponent(symbol.value)}&range=${range.value}`, (v) => (bars.value = v));
+const loadEquity = () => load('equity', `equity?range=${range.value === '1D' ? '1D' : range.value}`, (v) => (equity.value = v));
+
+onMounted(async () => {
+  await Promise.all([
+    load('status', 'status', (v) => (status.value = v)),
+    load('account', 'account', (v) => (account.value = v)),
+    load('positions', 'positions', (v) => (positions.value = v as any[])),
+    load('orders', 'orders?limit=15', (v) => (orders.value = v as any[])),
+    load<any>('mentions', 'mentions?limit=15', (v) => (mentions.value = v.mentions)),
+    load<any>('signals', 'signals', (v) => (signals.value = v.signals)),
+    load('ai', 'ai', (v) => (ai.value = v)),
+    loadBars(), loadEquity(),
+  ]);
+});
+watch([symbol, range], () => { loadBars(); loadEquity(); });
+onBeforeUnmount(() => window.clearTimeout(poll));
+
+async function runAi() {
+  ai.value = await api.post(`${B}/ai`);
+  const tick = async () => {
+    ai.value = await api.get(`${B}/ai`);
+    if (ai.value.busy) poll = window.setTimeout(tick, 4000);
+  };
+  poll = window.setTimeout(tick, 3000);
+}
+
+const money = (v: any) => (v == null ? '-' : Number(v).toLocaleString(undefined, { style: 'currency', currency: 'USD' }));
+const pct = (v: any) => (v == null ? '-' : `${(Number(v) * 100).toFixed(2)}%`);
+
+const candle = computed(() => {
+  const b = bars.value?.bars ?? [];
+  const ind = bars.value?.indicators ?? {};
+  const x = b.map((r: any) => r.t.slice(0, 16).replace('T', ' '));
+  return {
+    grid: { left: 52, right: 16, top: 24, bottom: 60 },
+    tooltip: { trigger: 'axis' },
+    xAxis: { type: 'category', data: x },
+    yAxis: { scale: true, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } } },
+    dataZoom: [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 8 }],
+    series: [
+      { type: 'candlestick', data: b.map((r: any) => [r.o, r.c, r.l, r.h]),
+        itemStyle: { color: '#22c55e', color0: '#ef4444', borderColor: '#22c55e', borderColor0: '#ef4444' } },
+      ...(ind.sma20 ? [{ type: 'line', name: 'SMA20', data: ind.sma20, showSymbol: false, lineStyle: { width: 1.5, color: '#a78bfa' } }] : []),
+    ],
+  };
+});
+const equityOpt = computed(() => {
+  const e = equity.value;
+  const ts: number[] = e?.timestamp ?? [];
+  return {
+    grid: { left: 60, right: 16, top: 20, bottom: 28 }, tooltip: { trigger: 'axis' },
+    xAxis: { type: 'category', data: ts.map((t) => new Date(t * 1000).toISOString().slice(0, 10)) },
+    yAxis: { scale: true, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } } },
+    series: [{ type: 'line', data: e?.equity ?? [], showSymbol: false, areaStyle: { opacity: 0.15 }, lineStyle: { color: '#ec4899' } }],
+  };
+});
+const radar = computed(() => {
+  const s = signals.value.slice(0, 6);
+  const max = Math.max(5, ...s.map((x) => x.ratio));
+  return {
+    tooltip: {},
+    radar: { indicator: s.map((x) => ({ name: x.ticker, max })), radius: '65%',
+      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.15)' } }, axisName: { color: 'rgba(255,255,255,0.8)' } },
+    series: [{ type: 'radar', data: [{ value: s.map((x) => x.ratio), name: 'Attention ratio vs 24h ago' }],
+      areaStyle: { opacity: 0.25 }, lineStyle: { color: '#7c3aed' }, itemStyle: { color: '#7c3aed' } }],
+  };
+});
+</script>
+
+<template>
+  <div class="space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-black">Trading <span class="gradient-text">(paper)</span></h1>
+        <p class="text-xs text-white/40 mt-1">Alpaca paper account. Read-only. Auto-trade loop: {{ status?.autoTradeLoop ? 'ON' : 'OFF' }}. Attention signals are not trade advice.</p>
+      </div>
+      <div class="flex gap-2 items-center">
+        <input v-model.lazy="symbol" class="input !w-28 uppercase" aria-label="Ticker" maxlength="6" @input="symbol = symbol.toUpperCase()" />
+        <div class="flex gap-1" role="group" aria-label="Range">
+          <button v-for="r in RANGES" :key="r" class="px-3 py-1.5 text-xs font-bold rounded-lg"
+            :class="range === r ? 'bg-payflo-purple/40 text-white' : 'bg-white/5 text-white/50'" @click="range = r">{{ r }}</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="errors.account" class="glass-card text-amber-300 text-sm" role="alert">Account unavailable: {{ errors.account }}</div>
+    <div v-else class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div class="glass-card !p-4"><div class="text-xs text-white/40">Equity</div><div class="text-xl font-black">{{ money(account?.equity) }}</div></div>
+      <div class="glass-card !p-4"><div class="text-xs text-white/40">Cash</div><div class="text-xl font-black">{{ money(account?.cash) }}</div></div>
+      <div class="glass-card !p-4"><div class="text-xs text-white/40">Buying power</div><div class="text-xl font-black">{{ money(account?.buying_power) }}</div></div>
+      <div class="glass-card !p-4"><div class="text-xs text-white/40">Status</div><div class="text-xl font-black">{{ account?.status ?? '-' }}</div></div>
+    </div>
+
+    <div class="grid lg:grid-cols-2 gap-5">
+      <SectionCard :title="`${symbol} candles`" subtitle="Alpaca IEX bars, delayed. Daily bars can be stale.">
+        <Chart :option="candle" :empty="!bars?.bars?.length" height="340px" aria-label="Candlestick chart" />
+        <p v-if="errors.bars" class="text-xs text-amber-300">{{ errors.bars }}</p>
+      </SectionCard>
+      <SectionCard title="Paper equity" :subtitle="`Range ${range}`">
+        <Chart :option="equityOpt" :empty="!equity?.equity?.length" height="340px" aria-label="Equity curve" />
+      </SectionCard>
+    </div>
+
+    <div class="grid lg:grid-cols-2 gap-5">
+      <SectionCard title="Signal radar" subtitle="Attention only: mentions now vs 24h ago">
+        <Chart :option="radar" :empty="!signals.length" height="300px" aria-label="Signal radar" />
+        <ul class="text-sm mt-2 space-y-1">
+          <li v-for="s in signals" :key="s.ticker"><button class="font-bold underline-offset-2 hover:underline" @click="symbol = s.ticker">{{ s.ticker }}</button>
+            <span class="text-white/50">&nbsp;{{ s.strength }} attention, {{ s.mentions }} mentions (x{{ s.ratio }})</span></li>
+        </ul>
+      </SectionCard>
+      <SectionCard title="Attention leaderboard" subtitle="Combined tracked forums">
+        <table class="w-full"><thead><tr><th class="th">Ticker</th><th class="th">Mentions</th><th class="th">24h ago</th></tr></thead>
+          <tbody><tr v-for="m in mentions" :key="m.ticker"><td class="td font-bold"><button @click="symbol = m.ticker">{{ m.ticker }}</button></td>
+            <td class="td">{{ m.mentions }}</td><td class="td text-white/50">{{ m.mentions24hAgo }}</td></tr></tbody></table>
+      </SectionCard>
+    </div>
+
+    <div class="grid lg:grid-cols-2 gap-5">
+      <SectionCard title="Positions">
+        <p v-if="!positions.length" class="text-sm text-white/40">No open paper positions.</p>
+        <table v-else class="w-full"><thead><tr><th class="th">Symbol</th><th class="th">Qty</th><th class="th">Value</th><th class="th">P/L</th></tr></thead>
+          <tbody><tr v-for="p in positions" :key="p.symbol"><td class="td font-bold">{{ p.symbol }}</td><td class="td">{{ p.qty }}</td>
+            <td class="td">{{ money(p.market_value) }}</td><td class="td">{{ money(p.unrealized_pl) }}</td></tr></tbody></table>
+      </SectionCard>
+      <SectionCard title="Recent orders" subtitle="History only. This page cannot place orders.">
+        <p v-if="!orders.length" class="text-sm text-white/40">No orders.</p>
+        <table v-else class="w-full"><thead><tr><th class="th">Symbol</th><th class="th">Side</th><th class="th">Qty</th><th class="th">Status</th></tr></thead>
+          <tbody><tr v-for="o in orders" :key="o.id"><td class="td font-bold">{{ o.symbol }}</td><td class="td">{{ o.side }}</td><td class="td">{{ o.qty }}</td><td class="td">{{ o.status }}</td></tr></tbody></table>
+      </SectionCard>
+    </div>
+
+    <SectionCard title="AI desk" subtitle="Display-only watch ideas. Not advice, never an order.">
+      <button class="btn-secondary" :disabled="ai?.busy" @click="runAi">{{ ai?.busy ? 'Analysing…' : 'Run AI analysis' }}</button>
+      <p v-if="ai?.error" class="text-sm text-amber-300 mt-2" role="alert">{{ ai.error }}</p>
+      <div v-if="ai?.result" class="mt-3 space-y-2 text-sm">
+        <p>{{ ai.result.summary }}</p>
+        <p class="text-white/60">{{ ai.result.modelNote }}</p>
+        <ul class="space-y-1"><li v-for="i in ai.result.ideas" :key="i.ticker"><b>{{ i.ticker }}</b> {{ i.stance }} (low confidence): {{ i.reason }} <span class="text-white/40">Risk: {{ i.risks }}</span></li></ul>
+        <p class="text-xs text-white/40">{{ ai.result.limitations }}</p>
+      </div>
+    </SectionCard>
+  </div>
+</template>

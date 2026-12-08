@@ -1,0 +1,145 @@
+"""Read-only Alpaca client. Trading calls only go to the paper API; market data and news use the data host.
+There is intentionally no function here that submits, cancels or closes an order."""
+from __future__ import annotations
+
+import os
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Dict, Optional, Tuple
+
+import httpx
+
+from app.trading import guards
+
+TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
+EQUITY_RANGES = {"1D": "period=1D&timeframe=15Min", "1W": "period=1W&timeframe=1H", "1M": "period=1M&timeframe=1D",
+                 "1Y": "period=1A&timeframe=1D", "5Y": "period=5A&timeframe=1D"}
+BAR_RANGES = {"1D": (7, "15Min"), "1W": (7, "1Hour"), "1M": (31, "1Day"), "1Y": (366, "1Day"), "5Y": (5 * 366, "1Week")}
+
+_cache: Dict[str, Tuple[float, Any]] = {}
+
+
+class AlpacaError(Exception):
+    pass
+
+
+class NotConfigured(AlpacaError):
+    pass
+
+
+def configured() -> bool:
+    return bool(os.getenv("ALPACA_API_KEY") and os.getenv("ALPACA_SECRET_KEY"))
+
+
+def _headers() -> dict:
+    if not configured():
+        raise NotConfigured("Alpaca paper keys are not configured")
+    return {"APCA-API-KEY-ID": os.environ["ALPACA_API_KEY"], "APCA-API-SECRET-KEY": os.environ["ALPACA_SECRET_KEY"]}
+
+
+def _send(url: str, params: Optional[dict], headers: dict) -> httpx.Response:
+    with httpx.Client(timeout=10) as c:
+        return c.get(url, params=params, headers=headers)
+
+
+def _get(url: str, params: Optional[dict] = None) -> Any:
+    headers = _headers()
+    try:
+        r = _send(url, params, headers)
+    except httpx.HTTPError as e:
+        raise AlpacaError("Alpaca request failed") from e
+    if r.status_code >= 400:
+        raise AlpacaError(f"Alpaca request failed ({r.status_code})")  # never include headers or body
+    return r.json()
+
+
+def _cached(key: str, ttl: float, fn: Callable[[], Any]) -> Any:
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    val = fn()
+    _cache[key] = (time.time(), val)
+    return val
+
+
+def valid_ticker(symbol: str) -> str:
+    s = (symbol or "").upper()
+    if not TICKER_RE.match(s):
+        raise ValueError("Invalid ticker")
+    return s
+
+
+def paper_read(path: str, params: Optional[dict] = None) -> Any:
+    """GET on the paper trading API only (guards.paper_url refuses anything else)."""
+    return _get(guards.paper_url(path), params)
+
+
+def account() -> dict:
+    return paper_read("account")
+
+
+def positions() -> list:
+    return paper_read("positions")
+
+
+def orders(limit: int = 25) -> list:
+    return paper_read("orders", {"status": "all", "limit": min(max(limit, 1), 100), "direction": "desc"})
+
+
+def equity_history(rng: str = "1M") -> dict:
+    q = EQUITY_RANGES.get(rng)
+    if not q:
+        raise ValueError("Unsupported range")
+    return paper_read("account/portfolio/history?" + q)
+
+
+def bars(symbol: str, rng: str = "1Y") -> dict:
+    symbol = valid_ticker(symbol)
+    if rng not in BAR_RANGES:
+        raise ValueError("Unsupported range")
+    days, tf = BAR_RANGES[rng]
+
+    def load():
+        end = datetime.now(timezone.utc) - timedelta(minutes=20)  # IEX feed delay
+        start = end - timedelta(days=days)
+        d = _get(f"{guards.DATA_URL}/v2/stocks/{symbol}/bars",
+                 {"timeframe": tf, "start": start.isoformat(), "end": end.isoformat(), "limit": 10000,
+                  "adjustment": "split", "feed": "iex", "sort": "asc"})
+        b = d.get("bars") or []
+        if rng == "1D" and b:
+            day = b[-1]["t"][:10]
+            b = [x for x in b if x["t"].startswith(day)]
+        return {"symbol": symbol, "range": rng, "bars": b, "feed": "Alpaca IEX", "interval": tf,
+                "asOf": datetime.now(timezone.utc).isoformat()}
+    return _cached(f"bars:{symbol}:{rng}", 300, load)
+
+
+_STOP = {"incorporated", "corporation", "company", "limited", "group", "holdings", "corp", "stock", "trust", "fund",
+         "shares", "common", "class"}
+
+
+def _relevant(headline: str, symbol: str, company: str) -> bool:
+    if not company:
+        return True
+    title = headline.lower()
+    tokens = [t for t in re.sub(r"[^a-z0-9 ]", " ", company.lower()).split() if len(t) > 3 and t not in _STOP]
+    return any(t in title for t in tokens) or bool(re.search(r"\b" + re.escape(symbol) + r"\b", headline, re.I))
+
+
+def news(symbol: str, company: str = "") -> dict:
+    symbol = valid_ticker(symbol)
+
+    def load():
+        d = _get(f"{guards.DATA_URL}/v1beta1/news", {"symbols": symbol, "limit": 6, "sort": "desc", "exclude_contentless": "false"})
+        items = []
+        for n in d.get("news") or []:
+            h = str(n.get("headline") or "")
+            if not _relevant(h, symbol, company):
+                continue
+            url = n.get("url") or ""
+            items.append({"title": h[:400], "source": str(n.get("source") or "Unknown source"),
+                          "url": url if url.startswith("https://") else None, "publishedAt": n.get("created_at"),
+                          "symbols": n.get("symbols") or []})
+        return {"symbol": symbol, "provider": "Alpaca news feed", "asOf": datetime.now(timezone.utc).isoformat(), "items": items}
+    return _cached(f"news:{symbol}:{company}", 600, load)
