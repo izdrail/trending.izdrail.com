@@ -133,7 +133,7 @@ const radar = computed(() => {
         <Chart :option="radar" :empty="!signals.length" height="300px" aria-label="Signal radar" />
         <ul class="text-sm mt-2 space-y-1">
           <li v-for="s in signals" :key="s.ticker"><button class="font-bold underline-offset-2 hover:underline" @click="symbol = s.ticker">{{ s.ticker }}</button>
-            <span class="text-white/50"> {{ s.strength }} attention, {{ s.mentions }} mentions (x{{ s.ratio }})</span></li>
+            <span class="text-white/50">&nbsp;{{ s.strength }} attention, {{ s.mentions }} mentions (x{{ s.ratio }})</span></li>
         </ul>
       </SectionCard>
       <SectionCard title="Attention leaderboard" subtitle="Combined tracked forums">
