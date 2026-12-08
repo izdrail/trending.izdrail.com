@@ -256,3 +256,33 @@ class TradingWatchlist(Base):
     __tablename__ = "trading_watchlist"
     symbol = Column(String(10), primary_key=True)
     added_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class TradingPost(Base):
+    """One scraped/forum post about a watchlist symbol. `source` is always set (never merged silently with ApeWisdom). Untrusted text."""
+    __tablename__ = "trading_posts"
+    id = Column(Integer, primary_key=True)
+    symbol = Column(String(10), nullable=False)
+    network = Column(String(20), nullable=False)     # reddit, twitter, telegram, youtube, tiktok
+    source = Column(String(40), nullable=False)      # human label, e.g. "Reddit (official API)" or "X via Skraper"
+    external_id = Column(String(200), nullable=False)
+    url = Column(String(600))
+    author = Column(String(120))
+    text = Column(Text, nullable=False, default="")
+    posted_at = Column(DateTime)
+    fetched_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    sentiment = Column(Float, nullable=False, default=0.0)
+    score = Column(Integer)                           # likes / upvotes when the network gives one
+    __table_args__ = (UniqueConstraint("symbol", "network", "external_id", name="uq_trading_post"),
+                      Index("ix_trading_posts_sym_net", "symbol", "network", "posted_at"))
+
+
+class TradingScrapeStatus(Base):
+    """Per (symbol, network): last attempt, so a blocked network shows as unavailable instead of silently empty."""
+    __tablename__ = "trading_scrape_status"
+    symbol = Column(String(10), primary_key=True)
+    network = Column(String(20), primary_key=True)
+    last_try_at = Column(DateTime)
+    last_ok_at = Column(DateTime)
+    items = Column(Integer, default=0)
+    error = Column(String(200))

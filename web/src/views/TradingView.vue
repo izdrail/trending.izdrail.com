@@ -21,6 +21,17 @@ const newSymbol = ref('');
 const history = ref<any>(null);
 const ai = ref<any>(null);
 const errors = ref<Record<string, string>>({});
+const TABS = [['news', 'News'], ['reddit', 'Reddit'], ['twitter', 'X'], ['telegram', 'Telegram'], ['youtube', 'YouTube'], ['tiktok', 'TikTok']];
+const tab = ref('news');
+const chatter = ref<any>(null);
+const newsMerged = ref<any>(null);
+const loadChatter = () => {
+  const q = encodeURIComponent(symbol.value);
+  load('chatter', `posts?symbol=${q}`, (v) => (chatter.value = v));
+  load('newsMerged', `news?symbol=${q}`, (v) => (newsMerged.value = v));
+};
+const badge = (s: any) => (s?.count ? `${s.label} ${s.avg > 0 ? '+' : ''}${s.avg}` : 'no data');
+const badgeCls = (l: string) => (l === 'positive' ? 'text-emerald-300' : l === 'negative' ? 'text-rose-300' : 'text-white/60');
 let poll: number | undefined;
 
 async function load<T>(key: string, path: string, set: (v: T) => void) {
@@ -51,10 +62,11 @@ onMounted(async () => {
     load<any>('signals', 'signals', (v) => (signals.value = v.signals)),
     load('ai', 'ai', (v) => (ai.value = v)),
     load<any>('watchlist', 'watchlist', (v) => (watchlist.value = v.symbols)),
-    loadBars(), loadEquity(), loadHistory(),
+    loadBars(), loadEquity(), loadHistory(), loadChatter(),
   ]);
 });
 watch([symbol, range], () => { loadBars(); loadEquity(); loadHistory(); });
+watch(symbol, loadChatter);
 onBeforeUnmount(() => window.clearTimeout(poll));
 
 async function runAi() {
@@ -185,6 +197,33 @@ const radar = computed(() => {
             <td class="td">{{ m.mentions }}</td><td class="td text-white/50">{{ m.mentions24hAgo }}</td></tr></tbody></table>
       </SectionCard>
     </div>
+
+    <SectionCard :title="`${symbol} news & chatter`" subtitle="Each item shows its source. Scraped posts are untrusted public text; sentiment is a word-list score, not advice. Kept separate from ApeWisdom.">
+      <div class="flex flex-wrap gap-2 mb-3" role="tablist">
+        <button v-for="t in TABS" :key="t[0]" role="tab" :aria-selected="tab === t[0]" class="rounded-full px-3 py-1 text-xs font-bold"
+          :class="tab === t[0] ? 'bg-white/20' : 'bg-white/5'" @click="tab = t[0]">{{ t[1] }}
+          <span v-if="t[0] !== 'news'" :class="badgeCls(chatter?.networks?.[t[0]]?.sentiment?.label)">{{ badge(chatter?.networks?.[t[0]]?.sentiment) }}</span></button>
+      </div>
+      <template v-if="tab === 'news'">
+        <p v-if="errors.newsMerged" class="text-xs text-amber-300" role="alert">{{ errors.newsMerged }}</p>
+        <p v-else-if="!newsMerged?.items?.length" class="text-sm text-white/40">No items.</p>
+        <ul v-else class="space-y-2 text-sm">
+          <li v-for="(i, n) in newsMerged.items" :key="n"><span class="text-xs text-white/40">{{ i.source }}<template v-if="i.publisher"> / {{ i.publisher }}</template></span><br />
+            <a v-if="i.url" :href="i.url" target="_blank" rel="noopener noreferrer nofollow">{{ i.title }}</a><span v-else>{{ i.title }}</span></li>
+        </ul>
+      </template>
+      <template v-else>
+        <p v-if="errors.chatter" class="text-xs text-amber-300" role="alert">{{ errors.chatter }}</p>
+        <p v-else-if="chatter?.status?.[tab]?.state === 'unavailable'" class="text-sm text-amber-300">Unavailable: {{ chatter.status[tab].error || 'network blocked' }}</p>
+        <p v-else-if="chatter?.status?.[tab]?.state === 'pending'" class="text-sm text-white/40">Not scraped yet. The collector runs every 45 minutes.</p>
+        <p v-else-if="!chatter?.networks?.[tab]?.items?.length" class="text-sm text-white/40">No posts in the last {{ chatter?.windowDays }} days.</p>
+        <ul v-else class="space-y-2 text-sm">
+          <li v-for="p in chatter.networks[tab].items" :key="p.id"><span class="text-xs text-white/40">{{ p.source }}<template v-if="p.author"> / {{ p.author }}</template></span>
+            <span class="text-xs ml-2" :class="badgeCls(p.sentimentLabel)">{{ p.sentimentLabel }}</span><br />
+            <a v-if="p.url" :href="p.url" target="_blank" rel="noopener noreferrer nofollow">{{ (p.text || '').slice(0, 220) }}</a><span v-else>{{ (p.text || '').slice(0, 220) }}</span></li>
+        </ul>
+      </template>
+    </SectionCard>
 
     <div class="grid lg:grid-cols-2 gap-5">
       <SectionCard title="Positions">

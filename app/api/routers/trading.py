@@ -4,13 +4,13 @@ from datetime import datetime
 
 import asyncio
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.ai.client import AIUnavailable
 from app.db.session import SessionLocal
-from app.trading import alpaca, desk, guards, indicators, signals, social, watchlist
+from app.trading import alpaca, desk, guards, indicators, scrape, signals, social, watchlist, chatter
 
 router = APIRouter(prefix="/api/v2/trading", tags=["trading"])
 
@@ -62,9 +62,14 @@ def get_watchlist(db: Session = Depends(get_db)):
 
 
 @router.post("/watchlist", status_code=201)
-def add_watchlist(body: dict = Body(...), db: Session = Depends(get_db)):
+def add_watchlist(bg: BackgroundTasks, body: dict = Body(...), db: Session = Depends(get_db)):
     try:
-        return {"symbols": watchlist.add(db, str(body.get("symbol", ""))), "cap": watchlist.CAP}
+        before = set(watchlist.symbols(db))
+        syms = watchlist.add(db, str(body.get("symbol", "")))
+        new = [x for x in syms if x not in before]
+        for sym in new:  # a newly added symbol gets one scrape right away
+            bg.add_task(scrape.scrape_symbol, SessionLocal, sym)
+        return {"symbols": syms, "cap": watchlist.CAP}
     except watchlist.WatchlistError as e:
         raise HTTPException(409, str(e))
     except ValueError as e:
@@ -104,11 +109,27 @@ def get_bars(symbol: str = "SPY", range: str = "1Y"):
     return {**data, "indicators": indicators.compute(data["bars"])}
 
 
+@router.get("/posts")
+def get_posts(symbol: str = "SPY", network: str = "", limit: int = Query(30, ge=1, le=100), db: Session = Depends(get_db)):
+    try:
+        sym = alpaca.valid_ticker(symbol)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if network and network not in scrape.NETWORKS:
+        raise HTTPException(400, "Unknown network")
+    return chatter.posts(db, sym, network or None, limit)
+
+
 @router.get("/news")
 def get_news(symbol: str = "SPY", db: Session = Depends(get_db)):
+    """Alpaca news + Trending news + scraped posts, de-duplicated, every item tagged with its source."""
     sym = _alpaca(alpaca.valid_ticker, symbol)
     name = next((m.get("name") or "" for m in signals.aggregate_mentions(social.latest_rows(db)) if m["ticker"] == sym), "")
-    return _alpaca(alpaca.news, sym, name)
+    try:
+        alp = alpaca.news(sym, name)
+    except (alpaca.NotConfigured, alpaca.AlpacaError):
+        alp = {"symbol": sym, "provider": "Alpaca news feed", "items": [], "error": "unavailable"}
+    return chatter.merged_news(db, sym, name, alp)
 
 
 def _gather_desk() -> dict:

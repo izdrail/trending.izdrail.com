@@ -51,6 +51,12 @@ def _v6_watchlist_uec(engine: Engine) -> None:
                           "(SELECT 1 FROM trading_watchlist WHERE symbol = 'UEC')"), {"t": datetime.utcnow()})
 
 
+def _v7_trading_posts(engine: Engine) -> None:
+    """Additive: trading_posts + trading_scrape_status."""
+    import app.db.models  # noqa: F401
+    Base.metadata.create_all(bind=engine)
+
+
 MIGRATIONS: List[Tuple[int, Callable[[Engine], None]]] = [
     (1, _v1_initial),
     (2, _v2_instagram),
@@ -58,6 +64,7 @@ MIGRATIONS: List[Tuple[int, Callable[[Engine], None]]] = [
     (4, _v4_trading_social),
     (5, _v5_trading_watchlist),
     (6, _v6_watchlist_uec),
+    (7, _v7_trading_posts),
 ]
 
 
