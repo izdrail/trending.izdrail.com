@@ -31,9 +31,12 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
             app.state.scheduler.start(settings.SCHEDULER_TICK_SECONDS)
             from app.trading.collector import start_collector
             app.state.trading_collector = start_collector(SessionLocal)
+            from app.trading import scrape
+            app.state.trading_scraper = scrape.start_loop(SessionLocal)
         yield
-        if getattr(app.state, "trading_collector", None):
-            app.state.trading_collector.cancel()
+        for t in ("trading_collector", "trading_scraper"):
+            if getattr(app.state, t, None):
+                getattr(app.state, t).cancel()
         if getattr(app.state, "scheduler", None):
             await app.state.scheduler.stop()
         logger.info("Shutting down API")
