@@ -2,11 +2,15 @@
 no endpoint places, cancels or closes an order, and the auto-trade loop does not exist in this app."""
 from datetime import datetime
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.trading import alpaca, guards, indicators, signals, social
+from app.ai.client import AIUnavailable
+from app.db.session import SessionLocal
+from app.trading import alpaca, desk, guards, indicators, signals, social
 
 router = APIRouter(prefix="/api/v2/trading", tags=["trading"])
 
@@ -82,3 +86,49 @@ def get_news(symbol: str = "SPY", db: Session = Depends(get_db)):
     sym = _alpaca(alpaca.valid_ticker, symbol)
     name = next((m.get("name") or "" for m in signals.aggregate_mentions(social.latest_rows(db)) if m["ticker"] == sym), "")
     return _alpaca(alpaca.news, sym, name)
+
+
+def _gather_desk() -> dict:
+    """Collect the AI desk's inputs: top mentions, signals, headlines for the top two signals, SPY + signal bars."""
+    db = SessionLocal()
+    try:
+        agg = signals.aggregate_mentions(social.latest_rows(db))
+    finally:
+        db.close()
+    sigs = signals.scan(agg[:25])
+    symbols = list(dict.fromkeys(["SPY"] + [s["ticker"] for s in sigs[:2]]))
+    headlines, market = [], []
+    for sym in symbols:
+        try:
+            name = next((m.get("name") or "" for m in agg if m["ticker"] == sym), "")
+            headlines.append(alpaca.news(sym, name))
+        except Exception:  # noqa: BLE001
+            headlines.append({"symbol": sym, "error": "News feed unavailable", "items": []})
+        try:
+            b = alpaca.bars(sym, "1M")["bars"]
+            ind = indicators.compute(b)
+            if b:
+                market.append({"symbol": sym, "lastBar": {"date": b[-1]["t"], "close": b[-1]["c"]},
+                               "sma20": ind["sma20"][-1], "rsi14": ind["rsi14"][-1], "dailyClose": [x["c"] for x in b[-15:]]})
+        except Exception:  # noqa: BLE001
+            pass
+    return desk.build_inputs(agg, sigs, headlines, market)
+
+
+@router.get("/ai")
+def ai_status():
+    return desk.status()
+
+
+@router.post("/ai", status_code=202)
+async def ai_run():
+    """Starts one AI desk analysis (display-only text). This is not an order endpoint."""
+    st = desk.status()
+    if not st["busy"]:
+        async def job():
+            try:
+                await desk.analyze(_gather_desk)
+            except (AIUnavailable, alpaca.AlpacaError, alpaca.NotConfigured):
+                pass
+        asyncio.create_task(job())
+    return {"accepted": True, **desk.status()}

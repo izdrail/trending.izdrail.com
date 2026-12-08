@@ -44,7 +44,9 @@ def test_no_order_placing_code_and_no_write_routes():
     app = create_app(start_scheduler=False)
     methods = {m for r in app.routes if getattr(r, "path", "").startswith("/api/v2/trading")
                for m in (getattr(r, "methods", None) or [])}
-    assert methods <= {"GET", "HEAD"}
+    assert methods <= {"GET", "HEAD", "POST"}
+    posts = [r.path for r in app.routes if getattr(r, "path", "").startswith("/api/v2/trading") and "POST" in (getattr(r, "methods", None) or [])]
+    assert posts == ["/api/v2/trading/ai"]  # the AI desk run, text only
 
 
 def test_startup_and_collector_never_post(monkeypatch):
@@ -150,3 +152,70 @@ def test_signals_and_mentions_endpoints_from_snapshot(db):
     with TestClient(create_app(start_scheduler=False)) as c:
         assert c.get("/api/v2/trading/signals").json()["signals"][0]["ticker"] == "AAA"
         assert c.get("/api/v2/trading/mentions").json()["mentions"][0]["rank"] == 1
+
+
+# ---- history import -----------------------------------------------------------------------------------------------
+def test_history_import_is_idempotent_and_read_only(db, tmp_path):
+    import sqlite3
+    from app.trading.import_history import import_history
+    path = tmp_path / "market.sqlite"
+    c = sqlite3.connect(path)
+    c.execute("CREATE TABLE social(at TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+    for i in range(3):
+        c.execute("INSERT INTO social VALUES(?,?)", (f"2026-11-29T08:0{i}:02.381Z", json.dumps([{"ticker": "SPY", "mentions": i, "upvotes": 0, "source": "r/wsb"}])))
+    c.commit()
+    c.close()
+    before = path.read_bytes()
+    assert import_history(db, str(path)) == (3, 3, 0)
+    assert import_history(db, str(path)) == (3, 0, 3)  # re-run adds nothing
+    assert path.read_bytes() == before
+    h = social.history(db, "SPY", "5Y")
+    assert [s["mentions"] for s in h["snapshots"]] == [0, 1, 2] and h["earliest"].startswith("2026-11-29T08:00:02")
+
+
+# ---- AI desk ------------------------------------------------------------------------------------------------------
+class FakeAI:
+    def __init__(self, out):
+        self.out, self.calls = out, 0
+
+    async def chat_json(self, system, user, **kw):
+        self.calls += 1
+        assert "No buy/sell or trade signals" in system
+        return self.out
+
+
+def _inputs():
+    return {"asOf": "x", "priceFeed": "p", "signals": [], "headlines": [],
+            "mentions": [{"ticker": "AAA", "name": "A", "mentions": 30, "previous24h": 10}],
+            "market": [{"symbol": "SPY", "lastBar": None}]}
+
+
+def test_ai_desk_filters_output_and_caches():
+    import asyncio
+    from app.trading import desk
+    desk.reset_for_tests()
+    out = {"summary": "Quiet tape. You should buy now.", "limitations": "Daily bars are stale.",
+           "ideas": [{"ticker": "AAA", "stance": "BUY", "confidence": "high", "reason": "Attention is elevated. Rising interest is clear.", "risks": "Social bias."},
+                     {"ticker": "ZZZ", "stance": "WATCH", "confidence": "low", "reason": "unknown ticker", "risks": ""}]}
+    ai = FakeAI(out)
+    res = asyncio.run(desk.analyze(_inputs, client=ai))
+    assert [i["ticker"] for i in res["ideas"]] == ["AAA"]
+    i = res["ideas"][0]
+    assert i["stance"] == "WATCH" and i["confidence"] == "low" and "Rising interest" not in i["reason"]
+    assert "should buy" not in res["modelNote"].lower()
+    assert res["facts"][0]["change"] == 20 and res["facts"][0]["changePct"] == 200
+    again = asyncio.run(desk.analyze(_inputs, client=ai))
+    assert again["cached"] is True and ai.calls == 1
+    desk.reset_for_tests()
+
+
+def test_ai_desk_rejects_garbage_and_cools_down():
+    import asyncio
+    from app.ai.client import AIUnavailable
+    from app.trading import desk
+    desk.reset_for_tests()
+    with pytest.raises(AIUnavailable):
+        asyncio.run(desk.analyze(_inputs, client=FakeAI({"nope": 1})))
+    with pytest.raises(AIUnavailable, match="cooldown"):
+        asyncio.run(desk.analyze(_inputs, client=FakeAI({})))
+    desk.reset_for_tests()
