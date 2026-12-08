@@ -41,7 +41,7 @@ def run(network: str, path: str, limit: int = 25) -> List[dict]:
         p = subprocess.run([SKRAPER_BIN, network, path, "-n", str(limit), "-t", "json", "-o", out],
                            capture_output=True, text=True, timeout=TIMEOUT_S, check=False)
         text = (p.stdout or "") + "\n" + (p.stderr or "")
-        files = [os.path.join(out, f) for f in os.listdir(out) if f.lower().endswith(".json")]
+        files = [os.path.join(d, f) for d, _, fs in os.walk(out) for f in fs if f.lower().endswith(".json")]
         if not files:
             m = _WROTE.search(text)
             files = [m.group(1).strip()] if m and os.path.isfile(m.group(1).strip()) else []
