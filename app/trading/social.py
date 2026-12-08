@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional
+from typing import Dict, Iterable, List, Optional
 
 import httpx
 from sqlalchemy.orm import Session
@@ -17,19 +17,43 @@ MIN_GAP = timedelta(minutes=5)  # same de-dup as the original: at most one snaps
 RANGE_DAYS = {"1D": 1, "1W": 7, "1M": 31, "1Y": 366, "5Y": 1830}
 
 
-def fetch_rows(client: Optional[httpx.Client] = None) -> List[dict]:
+MAX_PAGES = 10  # ApeWisdom pages hold 100 tickers; small caps sit past page 1
+
+
+def _row(x: dict, label: str) -> dict:
+    return {"ticker": x.get("ticker"), "name": x.get("name"), "rank": x.get("rank"),
+            "mentions": x.get("mentions"), "mentions24hAgo": x.get("mentions_24h_ago"),
+            "rank24hAgo": x.get("rank_24h_ago"), "upvotes": x.get("upvotes"), "source": label}
+
+
+def fetch_rows(client: Optional[httpx.Client] = None, wanted: Optional[Iterable[str]] = None) -> List[dict]:
+    """Page 1 of every forum, plus pages 2.. until every wanted (watchlist) symbol was seen or the pages run out.
+    A wanted symbol a forum never lists gets an explicit 0-mention row, so its history has no silent gaps."""
     own = client is None
     client = client or httpx.Client(timeout=15)
+    want = {w.upper() for w in (wanted or [])}
     rows: List[dict] = []
     try:
         for flt, label in SOURCES.items():
-            r = client.get(f"{BASE_URL}/filter/{flt}/", params={"page": 1}, headers={"accept": "application/json"})
-            if r.status_code >= 400:
-                raise RuntimeError(f"ApeWisdom {r.status_code}")
-            for x in r.json().get("results", []):
-                rows.append({"ticker": x.get("ticker"), "name": x.get("name"), "rank": x.get("rank"),
-                             "mentions": x.get("mentions"), "mentions24hAgo": x.get("mentions_24h_ago"),
-                             "rank24hAgo": x.get("rank_24h_ago"), "upvotes": x.get("upvotes"), "source": label})
+            seen = set()
+            page, pages = 1, 1
+            while page <= min(pages, MAX_PAGES):
+                r = client.get(f"{BASE_URL}/filter/{flt}/", params={"page": page}, headers={"accept": "application/json"})
+                if r.status_code >= 400:
+                    if page == 1:
+                        raise RuntimeError(f"ApeWisdom {r.status_code}")
+                    break  # a later page failing keeps what we have
+                body = r.json()
+                pages = int(body.get("pages") or 1)
+                for x in body.get("results", []):
+                    rows.append(_row(x, label))
+                    seen.add(str(x.get("ticker") or "").upper())
+                if not (want - seen):
+                    break
+                page += 1
+            for sym in sorted(want - seen):
+                rows.append({"ticker": sym, "name": None, "rank": None, "mentions": 0, "mentions24hAgo": 0,
+                             "rank24hAgo": None, "upvotes": 0, "source": label})
     finally:
         if own:
             client.close()
@@ -67,8 +91,19 @@ def latest_rows(db: Session) -> List[dict]:
 
 def collect_once(session_factory) -> bool:
     """One 15-minute tick. Never raises: a failed fetch is logged and the next tick tries again."""
+    wanted: List[str] = []
     try:
-        rows = fetch_rows()
+        db = session_factory()
+        if db is not None:
+            try:
+                from app.trading import watchlist
+                wanted = watchlist.symbols(db)
+            finally:
+                db.close()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("trading watchlist read failed: %s", type(e).__name__)
+    try:
+        rows = fetch_rows(wanted=wanted)
     except Exception as e:  # noqa: BLE001
         logger.warning("trading social fetch failed: %s", type(e).__name__)
         return False

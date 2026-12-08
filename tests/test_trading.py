@@ -44,9 +44,14 @@ def test_no_order_placing_code_and_no_write_routes():
     app = create_app(start_scheduler=False)
     methods = {m for r in app.routes if getattr(r, "path", "").startswith("/api/v2/trading")
                for m in (getattr(r, "methods", None) or [])}
-    assert methods <= {"GET", "HEAD", "POST"}
-    posts = [r.path for r in app.routes if getattr(r, "path", "").startswith("/api/v2/trading") and "POST" in (getattr(r, "methods", None) or [])]
-    assert posts == ["/api/v2/trading/ai"]  # the AI desk run, text only
+    assert methods <= {"GET", "HEAD", "POST", "DELETE"}
+    posts = sorted(r.path for r in app.routes if getattr(r, "path", "").startswith("/api/v2/trading") and "POST" in (getattr(r, "methods", None) or []))
+    assert posts == ["/api/v2/trading/ai", "/api/v2/trading/watchlist"]  # AI desk run (text) and the display-only watchlist
+    dels = [r.path for r in app.routes if getattr(r, "path", "").startswith("/api/v2/trading") and "DELETE" in (getattr(r, "methods", None) or [])]
+    assert dels == ["/api/v2/trading/watchlist/{symbol}"]
+    writes = [r.path.lower() for r in app.routes if getattr(r, "path", "").startswith("/api/v2/trading")
+              and (getattr(r, "methods", None) or set()) & {"POST", "DELETE", "PUT", "PATCH"}]
+    assert not any(w in p for p in writes for w in ("order", "trade", "buy", "sell", "position"))  # no write path touches orders
 
 
 def test_startup_and_collector_never_post(monkeypatch):
@@ -54,7 +59,7 @@ def test_startup_and_collector_never_post(monkeypatch):
         raise AssertionError("trading must never POST")
     monkeypatch.setattr(httpx.Client, "post", boom)
     monkeypatch.setattr(httpx.AsyncClient, "post", boom)
-    monkeypatch.setattr(social, "fetch_rows", lambda client=None: [])
+    monkeypatch.setattr(social, "fetch_rows", lambda client=None, wanted=None: [])
     with TestClient(create_app(start_scheduler=True)):
         pass
     assert social.collect_once(lambda: None) is False
@@ -219,3 +224,81 @@ def test_ai_desk_rejects_garbage_and_cools_down():
     with pytest.raises(AIUnavailable, match="cooldown"):
         asyncio.run(desk.analyze(_inputs, client=FakeAI({})))
     desk.reset_for_tests()
+
+
+# ---- watchlist ----------------------------------------------------------------------------------------------------
+def test_watchlist_api_add_remove_validate_cap(db):
+    from app.trading import watchlist
+    assert watchlist.add(db, "uec") == ["UEC"]
+    assert watchlist.add(db, "UEC") == ["UEC"]  # idempotent
+    assert watchlist.add(db, "spy") == ["UEC", "SPY"]
+    for bad in ("bad sym", "", "1ABC", "TOOLONGTICKER1"):
+        with pytest.raises(ValueError):
+            watchlist.add(db, bad)
+    assert watchlist.remove(db, "uec") == ["SPY"]
+    assert watchlist.remove(db, "NOPE") == ["SPY"]
+    for i in range(watchlist.CAP - 1):
+        watchlist.add(db, f"T{i}")
+    with pytest.raises(watchlist.WatchlistError):
+        watchlist.add(db, "ZZZ")
+
+
+def test_watchlist_routes(monkeypatch):
+    with TestClient(create_app(start_scheduler=False)) as c:
+        r = c.post("/api/v2/trading/watchlist", json={"symbol": "uec"})
+        assert r.status_code == 201 and "UEC" in r.json()["symbols"]
+        assert c.post("/api/v2/trading/watchlist", json={"symbol": "bad sym"}).status_code == 400
+        assert "UEC" in c.get("/api/v2/trading/watchlist").json()["symbols"]
+        assert "UEC" not in c.delete("/api/v2/trading/watchlist/UEC").json()["symbols"]
+        assert c.delete("/api/v2/trading/watchlist/bad%20sym").status_code == 400
+
+
+def test_migration_5_seeds_spy_once():
+    from sqlalchemy import create_engine, text
+    from app.db.migrations import _v5_trading_watchlist
+    eng = create_engine("sqlite://")
+    _v5_trading_watchlist(eng)
+    _v5_trading_watchlist(eng)
+    with eng.begin() as conn:
+        assert [r[0] for r in conn.execute(text("SELECT symbol FROM trading_watchlist"))] == ["SPY"]
+
+
+# ---- collector pages until the watchlist is found ------------------------------------------------------------------
+class _Pager:
+    """Fake ApeWisdom: 3 pages per forum, UEC only on page 3, SPY on page 1, NOPE nowhere."""
+    def __init__(self):
+        self.pages = []
+
+    def get(self, url, params, headers):
+        page = params["page"]
+        self.pages.append((url.rsplit("/", 2)[-2], page))
+        res = {1: [{"ticker": "SPY", "mentions": 9, "upvotes": 1, "rank": 1}], 2: [{"ticker": "AAA", "mentions": 3, "rank": 101}],
+               3: [{"ticker": "UEC", "mentions": 4, "upvotes": 2, "rank": 201}]}[page]
+        return httpx.Response(200, json={"pages": 3, "results": res}, request=httpx.Request("GET", url))
+
+
+def test_fetch_rows_pages_until_watchlist_found_and_zero_fills():
+    p = _Pager()
+    rows = social.fetch_rows(client=p, wanted=["SPY", "UEC", "NOPE"])
+    wsb = [r for r in rows if r["source"] == "r/wsb"]
+    assert {r["ticker"] for r in wsb} == {"SPY", "AAA", "UEC", "NOPE"}
+    assert next(r for r in wsb if r["ticker"] == "UEC")["mentions"] == 4
+    nope = next(r for r in wsb if r["ticker"] == "NOPE")
+    assert nope["mentions"] == 0 and nope["upvotes"] == 0
+    assert ("wallstreetbets", 3) in p.pages
+
+
+def test_fetch_rows_page_one_only_without_watchlist_and_stops_early():
+    p = _Pager()
+    social.fetch_rows(client=p, wanted=None)
+    assert {pg for _, pg in p.pages} == {1}
+    p2 = _Pager()
+    social.fetch_rows(client=p2, wanted=["SPY"])
+    assert {pg for _, pg in p2.pages} == {1}  # found on page 1, no extra calls
+
+
+def test_history_shows_zero_row_for_missing_symbol(db):
+    rows = social.fetch_rows(client=_Pager(), wanted=["NOPE"])
+    assert social.save_snapshot(db, rows, datetime(2026, 12, 8, 9, 0, 0))
+    h = social.history(db, "NOPE", "5Y")
+    assert h["snapshots"][0]["mentions"] == 0

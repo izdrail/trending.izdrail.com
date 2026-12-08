@@ -4,13 +4,13 @@ from datetime import datetime
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.ai.client import AIUnavailable
 from app.db.session import SessionLocal
-from app.trading import alpaca, desk, guards, indicators, signals, social
+from app.trading import alpaca, desk, guards, indicators, signals, social, watchlist
 
 router = APIRouter(prefix="/api/v2/trading", tags=["trading"])
 
@@ -54,6 +54,29 @@ def orders(limit: int = Query(25, ge=1, le=100)):
 @router.get("/equity")
 def equity(range: str = "1M"):
     return _alpaca(alpaca.equity_history, range)
+
+
+@router.get("/watchlist")
+def get_watchlist(db: Session = Depends(get_db)):
+    return {"symbols": watchlist.symbols(db), "cap": watchlist.CAP}
+
+
+@router.post("/watchlist", status_code=201)
+def add_watchlist(body: dict = Body(...), db: Session = Depends(get_db)):
+    try:
+        return {"symbols": watchlist.add(db, str(body.get("symbol", ""))), "cap": watchlist.CAP}
+    except watchlist.WatchlistError as e:
+        raise HTTPException(409, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.delete("/watchlist/{symbol}")
+def delete_watchlist(symbol: str, db: Session = Depends(get_db)):
+    try:
+        return {"symbols": watchlist.remove(db, symbol), "cap": watchlist.CAP}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @router.get("/mentions")
