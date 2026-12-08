@@ -302,3 +302,14 @@ def test_history_shows_zero_row_for_missing_symbol(db):
     assert social.save_snapshot(db, rows, datetime(2026, 12, 8, 9, 0, 0))
     h = social.history(db, "NOPE", "5Y")
     assert h["snapshots"][0]["mentions"] == 0
+
+
+def test_migration_6_seeds_uec_and_keeps_user_removals_idempotent():
+    from sqlalchemy import create_engine, text
+    from app.db.migrations import _v5_trading_watchlist, _v6_watchlist_uec
+    eng = create_engine("sqlite://")
+    _v5_trading_watchlist(eng)
+    _v6_watchlist_uec(eng)
+    _v6_watchlist_uec(eng)
+    with eng.begin() as conn:
+        assert sorted(r[0] for r in conn.execute(text("SELECT symbol FROM trading_watchlist"))) == ["SPY", "UEC"]
