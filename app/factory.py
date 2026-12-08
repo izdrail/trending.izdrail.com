@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.api.routers import trading as trading_router
 from app.api.routers import admin, comparisons, exports, meta, news, providers, social, system, trending, trends, v2, watchlist
 from app.core.config import settings
 from app.core.logging import logger
@@ -20,13 +21,19 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        from app.trading import guards as trading_guards
+        trading_guards.check_environment()  # refuses to start if anything points at live trading
         run_migrations(engine)
         discover()
         logger.info("Starting TrendsPy API v%s", settings.APP_VERSION)
         if start:
             app.state.scheduler = Scheduler(SessionLocal)
             app.state.scheduler.start(settings.SCHEDULER_TICK_SECONDS)
+            from app.trading.collector import start_collector
+            app.state.trading_collector = start_collector(SessionLocal)
         yield
+        if getattr(app.state, "trading_collector", None):
+            app.state.trading_collector.cancel()
         if getattr(app.state, "scheduler", None):
             await app.state.scheduler.stop()
         logger.info("Shutting down API")
@@ -56,6 +63,7 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
         app.include_router(r.router)
     from app.api.routers import ai as ai_router  # lane E
     app.include_router(ai_router.router)
+    app.include_router(trading_router.router)
     from app.api.routers import instagram as instagram_router
     app.include_router(instagram_router.router)
     from app import spa

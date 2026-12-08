@@ -242,3 +242,10 @@ class Alert(Base):
     read = Column(Integer, default=0, nullable=False)  # 0 unread, 1 read
     detected_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     __table_args__ = (Index("ix_alerts_detected", "detected_at"),)
+
+
+class TradingSocialSnapshot(Base):
+    """One ApeWisdom snapshot (all tracked forums) every ~15 minutes, JSON rows. Trading section, issue #90."""
+    __tablename__ = "trading_social_snapshots"
+    at = Column(DateTime, primary_key=True)
+    payload = Column(Text, nullable=False)
