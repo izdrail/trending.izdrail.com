@@ -231,3 +231,62 @@ def test_indexnow_submit_blocked_until_verified(db):
     assert e.value.status == 409
     with pytest.raises(indexnow.IndexNowError):
         indexnow.submit_urls(db, w.id, ["https://example.com/a"], endpoint="https://evil.example/indexnow")
+
+
+def test_indexnow_sitemap_child_host_restricted(monkeypatch):
+    root = (
+        '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        "<sitemap><loc>https://example.com/sitemap-pages.xml</loc></sitemap>"
+        "<sitemap><loc>https://www.example.com/sitemap-posts.xml</loc></sitemap>"
+        "<sitemap><loc>http://example.com/sitemap-http.xml</loc></sitemap>"
+        "<sitemap><loc>https://evil.example.org/sitemap.xml</loc></sitemap>"
+        "<sitemap><loc>https://example.com.evil.org/sitemap.xml</loc></sitemap>"
+        "<sitemap><loc>https://example.com./sitemap-dot.xml</loc></sitemap>"
+        "</sitemapindex>"
+    )
+    pages = '<urlset><url><loc>https://example.com/a</loc></url></urlset>'
+    posts = '<urlset><url><loc>https://www.example.com/b</loc></url></urlset>'
+    dot = '<urlset><url><loc>https://example.com/c</loc></url></urlset>'
+    calls = []
+
+    def fake_fetch(url, timeout, ua):
+        calls.append(url)
+        if url == "https://example.com/sitemap.xml":
+            return 200, root
+        if url.endswith("sitemap-pages.xml"):
+            return 200, pages
+        if url.endswith("sitemap-posts.xml"):
+            return 200, posts
+        if url.endswith("sitemap-dot.xml"):
+            return 200, dot
+        return 200, "<urlset></urlset>"
+
+    monkeypatch.setattr(indexnow, "_fetch", fake_fetch)
+    urls = indexnow.sitemap_urls("example.com")
+    assert urls == ["https://example.com/a", "https://www.example.com/b", "https://example.com/c"]
+    fetched_children = calls[1:]
+    assert all(c.startswith("https://") for c in fetched_children)
+    assert all("evil" not in c for c in fetched_children)
+
+
+def test_indexnow_sitemap_child_host_restricted_www_domain(monkeypatch):
+    root = (
+        "<sitemapindex>"
+        "<sitemap><loc>https://example.com/sitemap-pages.xml</loc></sitemap>"
+        "<sitemap><loc>https://www.example.com/sitemap-posts.xml</loc></sitemap>"
+        "<sitemap><loc>https://cdn.example.com/sitemap-media.xml</loc></sitemap>"
+        "</sitemapindex>"
+    )
+    body = '<urlset><url><loc>https://example.com/a</loc></url></urlset>'
+    calls = []
+
+    def fake_fetch(url, timeout, ua):
+        calls.append(url)
+        if url == "https://www.example.com/sitemap.xml":
+            return 200, root
+        return 200, body
+
+    monkeypatch.setattr(indexnow, "_fetch", fake_fetch)
+    urls = indexnow.sitemap_urls("www.example.com")
+    assert urls == ["https://example.com/a", "https://example.com/a"]
+    assert not any("cdn.example.com" in c for c in calls)

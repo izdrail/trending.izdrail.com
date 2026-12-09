@@ -195,6 +195,20 @@ def submit_urls(db: Session, website_id: int, input_: Any, endpoint: Optional[st
             "detail": detail, "submissionId": r.lastrowid}
 
 
+def _child_sitemap_allowed(url: str, domain: str) -> bool:
+    """Child sitemaps must stay on the site's own host over https (SSRF guard)."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    if parts.scheme.lower() != "https":
+        return False
+    host = (parts.hostname or "").lower().rstrip(".")
+    d = domain.lower().rstrip(".")
+    apex = d[4:] if d.startswith("www.") else d
+    return host in {apex, f"www.{apex}"}
+
+
 def sitemap_urls(domain: str, limit: int = MAX_URLS_PER_SUBMISSION) -> List[str]:
     """Collect <loc> URLs from a sitemap (one level of sitemap index, capped)."""
     def locs(xml: str) -> List[str]:
@@ -210,6 +224,8 @@ def sitemap_urls(domain: str, limit: int = MAX_URLS_PER_SUBMISSION) -> List[str]
     root = fetch_text(f"https://{domain}/sitemap.xml")
     if re.search(r"<sitemapindex", root, re.I):
         for child in locs(root)[:10]:
+            if not _child_sitemap_allowed(child, domain):
+                continue  # off-host or non-https child sitemap: never fetch
             try:
                 out.extend(locs(fetch_text(child)))
             except Exception:
