@@ -57,6 +57,12 @@ def _v7_trading_posts(engine: Engine) -> None:
     Base.metadata.create_all(bind=engine)
 
 
+def _v8_traffic(engine: Engine) -> None:
+    """Additive: the tr_* traffic tables (create_all skips tables that already exist)."""
+    import app.traffic.models  # noqa: F401
+    Base.metadata.create_all(bind=engine)
+
+
 MIGRATIONS: List[Tuple[int, Callable[[Engine], None]]] = [
     (1, _v1_initial),
     (2, _v2_instagram),
@@ -65,6 +71,7 @@ MIGRATIONS: List[Tuple[int, Callable[[Engine], None]]] = [
     (5, _v5_trading_watchlist),
     (6, _v6_watchlist_uec),
     (7, _v7_trading_posts),
+    (8, _v8_traffic),
 ]
 
 
