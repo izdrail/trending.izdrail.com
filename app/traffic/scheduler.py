@@ -81,7 +81,8 @@ class TrafficScheduler:
             return
         db = self._session_factory()
         try:
-            recovered = engine.recover_stuck_jobs(db)
+            # At process start every "running" job is stale by definition.
+            recovered = engine.recover_stuck_jobs(db, max_minutes=0)
             if recovered:
                 logger.warning(f"traffic scheduler: reset {recovered} stuck running jobs on start")
         finally:
