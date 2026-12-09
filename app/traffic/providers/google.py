@@ -235,23 +235,34 @@ class AnalyticsProvider:
 
     _DAILY_METRICS = ["sessions", "totalUsers", "activeUsers", "newUsers", "screenPageViews",
                       "engagedSessions", "engagementRate", "userEngagementDuration",
-                      "bounceRate", "organicGoogleSearchSessions"]
+                      "bounceRate"]
 
     def daily_metrics(self, property_: str, from_d: str, to_d: str) -> List[Ga4DayRow]:
-        out = []
+        by_date: Dict[str, Ga4DayRow] = {}
         for r in self._run_report(property_, ["date"], self._DAILY_METRICS, from_d, to_d):
             d = self._dim(r, 0)
             engaged = self._num(r, 5)
             sessions = self._num(r, 0)
-            out.append(Ga4DayRow(
-                date=f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 else d,
+            date = f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 else d
+            by_date[date] = Ga4DayRow(
+                date=date,
                 sessions=int(sessions), total_users=int(self._num(r, 1)),
                 active_users=int(self._num(r, 2)), new_users=int(self._num(r, 3)),
                 views=int(self._num(r, 4)), engaged_sessions=int(engaged),
                 engagement_rate=self._num(r, 6),
                 avg_engagement_time=(self._num(r, 7) / engaged) if engaged else 0.0,
-                bounce_rate=self._num(r, 8), organic_sessions=int(self._num(r, 9))))
-        return out
+                bounce_rate=self._num(r, 8), organic_sessions=0)
+        # GA4 has no organic-sessions metric compatible with the daily report; organic
+        # sessions come from a channel-filtered report (Organic Search rows only).
+        for r in self._run_report(property_, ["date", "sessionDefaultChannelGroup"], ["sessions"], from_d, to_d):
+            if self._dim(r, 1) != "Organic Search":
+                continue
+            d = self._dim(r, 0)
+            date = f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 else d
+            row = by_date.get(date)
+            if row:
+                row.organic_sessions = int(self._num(r, 0))
+        return [by_date[d] for d in sorted(by_date)]
 
     def channels(self, property_: str, from_d: str, to_d: str) -> List[Ga4ChannelRow]:
         return [Ga4ChannelRow(self._dim(r, 0) and f"{self._dim(r, 0)[:4]}-{self._dim(r, 0)[4:6]}-{self._dim(r, 0)[6:8]}",

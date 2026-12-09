@@ -79,12 +79,26 @@ def test_gsc_list_properties_types():
 
 
 def test_ga4_daily_metrics_row_mapping():
-    routes = dict(TOKEN_ROUTE)
-    routes[("POST", "https://analyticsdata.googleapis.com/v1beta/properties/123:runReport")] = (200, {"rows": [
-        {"dimensionValues": [{"value": "20261201"}],
-         "metricValues": [{"value": "10"}, {"value": "8"}, {"value": "7"}, {"value": "5"}, {"value": "30"},
-                          {"value": "6"}, {"value": "0.6"}, {"value": "120"}, {"value": "0.4"}, {"value": "3"}]}]})
-    p = google_mod.AnalyticsProvider(client=make_client(routes))
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and str(request.url).startswith("https://oauth2.googleapis.com/token"):
+            return httpx.Response(200, json={"access_token": "ya29.test", "expires_in": 3600})
+        if request.method == "POST" and ":runReport" in str(request.url):
+            body = json.loads(request.content)
+            dims = [d["name"] for d in body.get("dimensions", [])]
+            metrics = [m["name"] for m in body.get("metrics", [])]
+            assert "organicGoogleSearchSessions" not in metrics  # invalid GA4 metric, must never be requested
+            if dims == ["date", "sessionDefaultChannelGroup"]:
+                return httpx.Response(200, json={"rows": [
+                    {"dimensionValues": [{"value": "20261201"}, {"value": "Organic Search"}],
+                     "metricValues": [{"value": "3"}]},
+                    {"dimensionValues": [{"value": "20261201"}, {"value": "Direct"}],
+                     "metricValues": [{"value": "4"}]}]})
+            return httpx.Response(200, json={"rows": [
+                {"dimensionValues": [{"value": "20261201"}],
+                 "metricValues": [{"value": "10"}, {"value": "8"}, {"value": "7"}, {"value": "5"}, {"value": "30"},
+                                  {"value": "6"}, {"value": "0.6"}, {"value": "120"}, {"value": "0.4"}]}]})
+        raise AssertionError(f"unmocked request: {request.method} {request.url}")
+    p = google_mod.AnalyticsProvider(client=httpx.Client(transport=httpx.MockTransport(handler)))
     r = p.daily_metrics("properties/123", "2026-12-01", "2026-12-01")[0]
     assert r.date == "2026-12-01" and r.sessions == 10 and r.views == 30
     assert r.avg_engagement_time == 20.0 and r.organic_sessions == 3
