@@ -206,7 +206,7 @@ def per_site_table(db: Session, rng: Range) -> List[Dict[str, Any]]:
         b, y, c = _bing_agg(db, [wid], rng), _yandex_agg(db, [wid], rng), _cloudflare_agg(db, [wid], rng)
         out.append({
             "id": wid, "domain": s["domain"], "displayName": s["display_name"],
-            "active": bool(s["active"]), "isDemo": bool(s["is_demo"]), "lastSyncedAt": s["last_synced_at"],
+            "active": bool(s["active"]), "isDemo": False, "lastSyncedAt": s["last_synced_at"],
             "clicks": g["clicks"], "impressions": g["impressions"],
             "ctr": g["clicks"] / g["impressions"] if g["impressions"] else None, "position": pos,
             "sessions": ga["sessions"], "organicSessions": ga["organicSessions"],
