@@ -102,10 +102,17 @@ def get_signals(db: Session = Depends(get_db)):
 
 @router.get("/recommendation")
 def recommendation(db: Session = Depends(get_db)):
-    rec = recommend.recommend(social.latest_rows(db))
+    rec = recommend.recommend(social.latest_rows(db), is_tradable=_safe_tradable)
     return {"recommendation": rec, "generated_at": _now(),
             "note": recommend.DISCLAIMER,
-            "reason": None if rec else "No attention signal right now - nothing to recommend."}
+            "reason": None if rec else "No tradable attention signal right now - nothing to recommend."}
+
+
+def _safe_tradable(symbol: str):
+    try:
+        return alpaca.tradable(symbol)
+    except Exception:
+        return None  # unknown: never let the check blank the page
 
 
 @router.post("/paper-order", status_code=201)
