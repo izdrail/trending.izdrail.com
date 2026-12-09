@@ -410,3 +410,76 @@ def export_pdf(preset: Optional[str] = None, websites: Optional[str] = None,
     pdf = exports_svc.export_pdf(db, _parse_website_ids(websites), rng, cmp_["range"], demo=False)
     return Response(pdf, media_type="application/pdf", headers={
         "content-disposition": f'attachment; filename="trafic-report-{rng[0]}_{rng[1]}.pdf"'})
+
+
+# ---------- Integrations + sync control (step 4 route surface) ----------
+
+from sqlalchemy import text as _text
+
+from app.traffic import sync as sync_engine
+from app.traffic.providers.registry import get_providers
+
+
+@router.get("/integrations/status")
+def integrations_status(db: Session = Depends(get_db)):
+    connections = [dict(r) for r in db.execute(_text("SELECT * FROM tr_provider_connections ORDER BY provider")).mappings().all()]
+    properties = [dict(r) for r in db.execute(_text("SELECT * FROM tr_provider_properties ORDER BY provider, external_id")).mappings().all()]
+    jobs = [dict(r) for r in db.execute(_text("SELECT provider, status, COUNT(*) n FROM tr_sync_jobs GROUP BY provider, status")).mappings().all()]
+    recent = [dict(r) for r in db.execute(_text("""SELECT j.*, w.domain website_domain FROM tr_sync_jobs j
+        LEFT JOIN tr_websites w ON w.id = j.website_id ORDER BY j.queued_at DESC LIMIT 15""")).mappings().all()]
+    providers = get_providers()
+
+    def _cfg(name: str) -> str:
+        try:
+            h = providers[name].health()
+            return "unconfigured" if h.status == "unconfigured" else "configured"
+        except Exception:
+            return "unconfigured"
+
+    gsc_cfg, ga4_cfg = _cfg("gsc"), _cfg("ga4")
+    return {
+        "connections": connections, "properties": properties, "jobs": jobs, "recentJobs": recent,
+        "config": {
+            "google": "configured" if "configured" in (gsc_cfg, ga4_cfg) else "unconfigured",
+            "bing": _cfg("bing"),
+            "yandex": _cfg("yandex"),
+            "cloudflare": _cfg("cloudflare"),
+            "ai": "configured" if ai_settings.enabled else "disabled",
+        },
+        "demoMode": False,
+    }
+
+
+@router.post("/integrations/{provider}/check")
+def integrations_check(provider: str):
+    if provider not in ("gsc", "ga4", "bing", "yandex", "cloudflare"):
+        raise HTTPException(400, "provider must be gsc|ga4|bing|yandex|cloudflare")
+    h = get_providers()[provider].health()
+    return {"ok": h.ok, "status": h.status, "detail": getattr(h, "detail", None)}
+
+
+@router.post("/sync/run")
+def sync_run(body: Optional[dict] = None, db: Session = Depends(get_db)):
+    body = body or {}
+    website_id = int(body["websiteId"]) if body.get("websiteId") else None
+    frm = str(body.get("from") or d.add_days(d.today(), -3))
+    to = str(body.get("to") or d.add_days(d.today(), -1))
+    provider = str(body["provider"]) if body.get("provider") else None
+    if website_id:
+        sites = [{"id": website_id}]
+    else:
+        sites = [dict(r) for r in db.execute(_text("SELECT id FROM tr_websites WHERE active = 1 AND sync_enabled = 1")).mappings().all()]
+    providers = get_providers()
+    configured = [n for n in ("gsc", "ga4", "bing", "yandex", "cloudflare")
+                  if n in ("gsc", "ga4", "bing") or getattr(providers[n].health(), "status", "") != "unconfigured"]
+    ids = []
+    for s in sites:
+        for p in ([provider] if provider else configured):
+            ids.append(sync_engine.enqueue_sync(db, p, s["id"], frm, to))
+    return {"ok": True, "jobs": ids}
+
+
+@router.post("/discover")
+def discover(db: Session = Depends(get_db)):
+    n = sync_engine.discover_websites(db, get_providers())
+    return {"ok": True, "websites": n}
