@@ -85,8 +85,11 @@ def test_spoofed_forwarded_for_cannot_dodge_the_limit(secured):
     assert r.status_code == 429
 
 
-def test_spa_index_served_no_cache(secured):
+def test_spa_index_served_no_cache(secured, tmp_path, monkeypatch):
     # The shell must revalidate so a new deploy's hashed bundle reaches open browsers.
+    idx = tmp_path / "index.html"
+    idx.write_text("<!doctype html><title>t</title>")
+    monkeypatch.setattr("app.spa.spa_index", lambda: idx)
     r = secured.get("/some/spa/route")
     assert r.status_code == 200
     assert "no-cache" in r.headers.get("cache-control", "")
