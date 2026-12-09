@@ -1,5 +1,6 @@
-"""Trading section (issue #90). Alpaca PAPER account views and social-attention signals. Read-only:
-no endpoint places, cancels or closes an order, and the auto-trade loop does not exist in this app."""
+"""Trading section (issue #90). Alpaca PAPER account views and social-attention signals.
+The only write to the broker is POST /paper-order: one small manual order per click, always the
+paper API, never scheduled. The auto-trade loop does not exist in this app."""
 from datetime import datetime
 
 import asyncio
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.ai.client import AIUnavailable
 from app.db.session import SessionLocal
-from app.trading import alpaca, desk, guards, indicators, scrape, signals, social, watchlist, chatter
+from app.trading import alpaca, desk, guards, indicators, recommend, scrape, signals, social, watchlist, chatter
 
 router = APIRouter(prefix="/api/v2/trading", tags=["trading"])
 
@@ -22,6 +23,8 @@ def _now():
 def _alpaca(fn, *a, **kw):
     try:
         return fn(*a, **kw)
+    except alpaca.DuplicateOrder:
+        raise  # the route maps this to 429, not a broker failure
     except alpaca.NotConfigured:
         raise HTTPException(503, "Alpaca paper keys are not configured")
     except ValueError as e:
@@ -94,7 +97,40 @@ def mentions(limit: int = Query(25, ge=1, le=100), db: Session = Depends(get_db)
 def get_signals(db: Session = Depends(get_db)):
     agg = signals.aggregate_mentions(social.latest_rows(db))
     return {"signals": signals.scan(agg[:25]), "generated_at": _now(),
-            "note": "Attention signals only. Display-only, never creates an order."}
+            "note": "Attention signals only. The paper-trade button places orders only on the paper account."}
+
+
+@router.get("/recommendation")
+def recommendation(db: Session = Depends(get_db)):
+    rec = recommend.recommend(social.latest_rows(db))
+    return {"recommendation": rec, "generated_at": _now(),
+            "note": recommend.DISCLAIMER,
+            "reason": None if rec else "No attention signal right now - nothing to recommend."}
+
+
+@router.post("/paper-order", status_code=201)
+def paper_order(body: dict = Body(...)):
+    """Place the button's order: one small market BUY on the Alpaca PAPER account. Never live, never automatic."""
+    symbol = str(body.get("symbol") or "")
+    raw_qty = body.get("qty", 1)
+    if isinstance(raw_qty, bool) or not isinstance(raw_qty, int):
+        if isinstance(raw_qty, str) and raw_qty.isdigit():
+            raw_qty = int(raw_qty)
+        else:
+            raise HTTPException(400, "qty must be a whole number")
+    if raw_qty == 0:
+        raise HTTPException(400, "qty must be at least 1")
+    client_order_id = body.get("client_order_id")
+    if client_order_id is not None and not isinstance(client_order_id, str):
+        raise HTTPException(400, "client_order_id must be a string")
+    try:
+        o = _alpaca(alpaca.submit_paper_order, symbol, raw_qty, client_order_id)
+    except alpaca.DuplicateOrder as e:
+        raise HTTPException(429, str(e))
+    return {"order": {"id": o.get("id"), "status": o.get("status"), "symbol": o.get("symbol"),
+                      "qty": o.get("qty"), "side": o.get("side"), "type": o.get("type"),
+                      "submittedAt": o.get("submitted_at")},
+            "paper": True, "note": "Paper order submitted to the Alpaca paper account. Fake money."}
 
 
 @router.get("/mentions/history")

@@ -1,5 +1,7 @@
-"""Read-only Alpaca client. Trading calls only go to the paper API; market data and news use the data host.
-There is intentionally no function here that submits, cancels or closes an order."""
+"""Alpaca client. All trading calls go to the paper API only (guards.paper_url builds every URL);
+market data and news use the data host. The single write call is submit_paper_order(): one small
+manual order per click on the paper-trade button. There is no cancel/close call and no scheduled
+or automatic order path anywhere in the app."""
 from __future__ import annotations
 
 import os
@@ -26,6 +28,10 @@ class AlpacaError(Exception):
 
 class NotConfigured(AlpacaError):
     pass
+
+
+class DuplicateOrder(AlpacaError):
+    """Same symbol re-submitted inside the double-click window."""
 
 
 def configured() -> bool:
@@ -85,6 +91,62 @@ def positions() -> list:
 
 def orders(limit: int = 25) -> list:
     return paper_read("orders", {"status": "all", "limit": min(max(limit, 1), 100), "direction": "desc"})
+
+
+MAX_PAPER_QTY = 10          # the button trades small; sizing is not the point of paper
+MAX_PAPER_NOTIONAL = 1000.0  # USD cap per click, checked against the latest daily close
+DOUBLE_CLICK_WINDOW = 10.0   # seconds: reject a second order for the same symbol inside this window
+
+_last_submit: Dict[str, float] = {}  # symbol -> epoch; the in-process double-click guard
+
+
+def _post(url: str, payload: dict) -> Any:
+    headers = _headers()
+    try:
+        with httpx.Client(timeout=10) as c:
+            r = c.post(url, json=payload, headers=headers)
+    except httpx.HTTPError as e:
+        raise AlpacaError("Alpaca request failed") from e
+    if r.status_code >= 400:
+        raise AlpacaError(f"Alpaca request failed ({r.status_code})")  # never include headers or body
+    return r.json()
+
+
+def paper_post(path: str, payload: dict) -> Any:
+    """POST on the paper trading API only (guards.paper_url refuses anything else)."""
+    return _post(guards.paper_url(path), payload)
+
+
+def submit_paper_order(symbol: str, qty: int, client_order_id: Optional[str] = None) -> dict:
+    """One manual market BUY on the PAPER account, triggered by the paper-trade button only.
+    Caps: qty 1..MAX_PAPER_QTY and qty * latest daily close <= MAX_PAPER_NOTIONAL.
+    Guards against double submission: Alpaca dedupes client_order_id, and a second click for the
+    same symbol inside DOUBLE_CLICK_WINDOW is refused before anything reaches the broker."""
+    from app.core.logging import logger
+    symbol = valid_ticker(symbol)
+    if isinstance(qty, bool) or not isinstance(qty, int) or qty < 1 or qty > MAX_PAPER_QTY:
+        raise ValueError(f"qty must be a whole number 1..{MAX_PAPER_QTY}")
+    now = time.time()
+    if now - _last_submit.get(symbol, 0.0) < DOUBLE_CLICK_WINDOW:
+        raise DuplicateOrder(f"an order for {symbol} was placed seconds ago; wait and check the orders list")
+    b = bars(symbol, "1M").get("bars") or []
+    if not b:
+        raise AlpacaError("No recent price data; refusing to size the order")
+    last_close = float(b[-1]["c"])
+    if last_close * qty > MAX_PAPER_NOTIONAL:
+        raise ValueError(f"order value ${last_close * qty:,.0f} exceeds the ${MAX_PAPER_NOTIONAL:,.0f} paper cap")
+    payload = {"symbol": symbol, "qty": str(qty), "side": "buy", "type": "market", "time_in_force": "day"}
+    if client_order_id:
+        payload["client_order_id"] = str(client_order_id)[:48]  # Alpaca dedupes on this (max 48 chars)
+    _last_submit[symbol] = now
+    result = paper_post("orders", payload)
+    logger.info("trading: paper order placed symbol=%s qty=%s order_id=%s client_order_id=%s",
+                symbol, qty, result.get("id"), client_order_id or "-")
+    return result
+
+
+def reset_submit_guard_for_tests() -> None:
+    _last_submit.clear()
 
 
 def equity_history(rng: str = "1M") -> dict:

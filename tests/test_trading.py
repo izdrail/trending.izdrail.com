@@ -1,4 +1,4 @@
-"""Trading section (#90): paper-only guards, read-only API, signals, indicators, snapshot storage."""
+"""Trading section (#90): paper-only guards, one manual paper-order button, signals, indicators, snapshot storage."""
 import json
 from datetime import datetime, timedelta
 
@@ -37,21 +37,34 @@ def test_auto_trade_loop_is_off_and_not_env_controlled(monkeypatch):
         assert c.get("/api/v2/trading/status").json()["autoTradeLoop"] is False
 
 
-def test_no_order_placing_code_and_no_write_routes():
+def test_paper_order_is_the_only_broker_write_path():
+    # Stefan authorized exactly one manual paper-order button (2026-12-09): one small market BUY per click,
+    # PAPER account only. Everything else stays read-only: no cancel, close, sell or scheduled order paths.
     names = " ".join(n.lower() for n in dir(alpaca))
-    for word in ("submit", "place", "cancel", "close", "execute", "sell", "buy"):
+    for word in ("cancel", "close", "execute", "sell"):
         assert word not in names
+    assert "submit_paper_order" in dir(alpaca)  # the single allowed write, guarded below
     app = create_app(start_scheduler=False)
     methods = {m for r in app.routes if getattr(r, "path", "").startswith("/api/v2/trading")
                for m in (getattr(r, "methods", None) or [])}
     assert methods <= {"GET", "HEAD", "POST", "DELETE"}
     posts = sorted(r.path for r in app.routes if getattr(r, "path", "").startswith("/api/v2/trading") and "POST" in (getattr(r, "methods", None) or []))
-    assert posts == ["/api/v2/trading/ai", "/api/v2/trading/watchlist"]  # AI desk run (text) and the display-only watchlist
+    assert posts == ["/api/v2/trading/ai", "/api/v2/trading/paper-order", "/api/v2/trading/watchlist"]  # AI desk run (text), the one paper-order button, the watchlist
     dels = [r.path for r in app.routes if getattr(r, "path", "").startswith("/api/v2/trading") and "DELETE" in (getattr(r, "methods", None) or [])]
     assert dels == ["/api/v2/trading/watchlist/{symbol}"]
     writes = [r.path.lower() for r in app.routes if getattr(r, "path", "").startswith("/api/v2/trading")
               and (getattr(r, "methods", None) or set()) & {"POST", "DELETE", "PUT", "PATCH"}]
-    assert not any(w in p for p in writes for w in ("order", "trade", "buy", "sell", "position"))  # no write path touches orders
+    assert not any(w in p for p in writes for w in ("cancel", "close", "sell", "position"))  # no other broker-write shape
+    assert [p for p in writes if any(w in p for w in ("order", "trade", "buy"))] == ["/api/v2/trading/paper-order"]
+
+
+def test_paper_order_function_uses_paper_url_and_caps():
+    import inspect
+    from app.trading import alpaca as a
+    src = inspect.getsource(a.submit_paper_order)
+    assert "paper_post" in src and "guards.paper_url" in inspect.getsource(a.paper_post)
+    assert "MAX_PAPER_QTY" in src and "MAX_PAPER_NOTIONAL" in src
+    assert guards.AUTO_TRADE_LOOP is False
 
 
 def test_startup_and_collector_never_post(monkeypatch):
