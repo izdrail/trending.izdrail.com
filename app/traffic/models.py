@@ -15,6 +15,14 @@ from app.db.session import Base
 DAY = String(10)  # YYYY-MM-DD
 
 
+EXCLUDED_DOMAINS = frozenset({"bmwtutorials.com", "ourrainwater.com"})
+
+
+def is_excluded_domain(domain: str) -> bool:
+    d = (domain or "").lower().rstrip(".")
+    return any(d == e or d.endswith("." + e) for e in EXCLUDED_DOMAINS)
+
+
 class TrWebsite(Base):
     __tablename__ = "tr_websites"
     id = Column(Integer, primary_key=True)

@@ -49,6 +49,8 @@ def add_website(body: s.WebsiteIn, db: Session = Depends(get_db)):
     domain = body.domain.strip().lower()
     if not domain:
         raise HTTPException(400, "domain is required")
+    if m.is_excluded_domain(domain):
+        raise HTTPException(400, "domain is excluded from tracking")
     if db.query(m.TrWebsite).filter_by(domain=domain).first():
         raise HTTPException(409, "website already exists")
     w = m.TrWebsite(domain=domain, display_name=(body.display_name or domain).strip())
