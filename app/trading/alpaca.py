@@ -1,5 +1,7 @@
-"""Read-only Alpaca client. Trading calls only go to the paper API; market data and news use the data host.
-There is intentionally no function here that submits, cancels or closes an order."""
+"""Alpaca client. All trading calls go to the paper API only (guards.paper_url builds every URL);
+market data and news use the data host. The single write call is submit_paper_order(): one small
+manual order per click on the paper-trade button. There is no cancel/close call and no scheduled
+or automatic order path anywhere in the app."""
 from __future__ import annotations
 
 import os
@@ -85,6 +87,44 @@ def positions() -> list:
 
 def orders(limit: int = 25) -> list:
     return paper_read("orders", {"status": "all", "limit": min(max(limit, 1), 100), "direction": "desc"})
+
+
+MAX_PAPER_QTY = 10          # the button trades small; sizing is not the point of paper
+MAX_PAPER_NOTIONAL = 1000.0  # USD cap per click, checked against the latest daily close
+
+
+def _post(url: str, payload: dict) -> Any:
+    headers = _headers()
+    try:
+        with httpx.Client(timeout=10) as c:
+            r = c.post(url, json=payload, headers=headers)
+    except httpx.HTTPError as e:
+        raise AlpacaError("Alpaca request failed") from e
+    if r.status_code >= 400:
+        raise AlpacaError(f"Alpaca request failed ({r.status_code})")  # never include headers or body
+    return r.json()
+
+
+def paper_post(path: str, payload: dict) -> Any:
+    """POST on the paper trading API only (guards.paper_url refuses anything else)."""
+    return _post(guards.paper_url(path), payload)
+
+
+def submit_paper_order(symbol: str, qty: int) -> dict:
+    """One manual market BUY on the PAPER account, triggered by the paper-trade button only.
+    Caps: qty 1..MAX_PAPER_QTY and qty * latest daily close <= MAX_PAPER_NOTIONAL."""
+    symbol = valid_ticker(symbol)
+    qty = int(qty)
+    if qty < 1 or qty > MAX_PAPER_QTY:
+        raise ValueError(f"qty must be 1..{MAX_PAPER_QTY}")
+    b = bars(symbol, "1M").get("bars") or []
+    if not b:
+        raise AlpacaError("No recent price data; refusing to size the order")
+    last_close = float(b[-1]["c"])
+    if last_close * qty > MAX_PAPER_NOTIONAL:
+        raise ValueError(f"order value ${last_close * qty:,.0f} exceeds the ${MAX_PAPER_NOTIONAL:,.0f} paper cap")
+    return paper_post("orders", {"symbol": symbol, "qty": str(qty), "side": "buy",
+                                 "type": "market", "time_in_force": "day"})
 
 
 def equity_history(rng: str = "1M") -> dict:

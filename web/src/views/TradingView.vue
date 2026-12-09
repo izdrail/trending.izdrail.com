@@ -20,6 +20,10 @@ const watchlist = ref<string[]>([]);
 const newSymbol = ref('');
 const history = ref<any>(null);
 const ai = ref<any>(null);
+const rec = ref<any>(null);
+const recNote = ref('');
+const orderResult = ref<any>(null);
+const orderBusy = ref(false);
 const errors = ref<Record<string, string>>({});
 const TABS = [['news', 'News'], ['reddit', 'Reddit'], ['twitter', 'X'], ['telegram', 'Telegram'], ['youtube', 'YouTube'], ['tiktok', 'TikTok']];
 const tab = ref('news');
@@ -61,6 +65,7 @@ onMounted(async () => {
     load<any>('mentions', 'mentions?limit=15', (v) => (mentions.value = v.mentions)),
     load<any>('signals', 'signals', (v) => (signals.value = v.signals)),
     load('ai', 'ai', (v) => (ai.value = v)),
+    load<any>('recommendation', 'recommendation', (v) => { rec.value = v.recommendation; recNote.value = v.reason ?? ''; }),
     load<any>('watchlist', 'watchlist', (v) => (watchlist.value = v.symbols)),
     loadBars(), loadEquity(), loadHistory(), loadChatter(),
   ]);
@@ -68,6 +73,22 @@ onMounted(async () => {
 watch([symbol, range], () => { loadBars(); loadEquity(); loadHistory(); });
 watch(symbol, loadChatter);
 onBeforeUnmount(() => window.clearTimeout(poll));
+
+async function placePaperOrder() {
+  if (!rec.value || orderBusy.value) return;
+  const r0 = rec.value;
+  if (!window.confirm(`Place a PAPER order on the Alpaca paper account (fake money)?\nBuy ${r0.suggestedQty} share(s) of ${r0.symbol} at market.`)) return;
+  orderBusy.value = true;
+  try {
+    const r: any = await api.post(`${B}/paper-order`, { symbol: r0.symbol, qty: r0.suggestedQty });
+    orderResult.value = r.order;
+    delete errors.value.paperOrder;
+    load('orders', 'orders?limit=15', (v) => (orders.value = v as any[]));
+    load('positions', 'positions', (v) => (positions.value = v as any[]));
+    load('account', 'account', (v) => (account.value = v));
+  } catch (e: any) { errors.value.paperOrder = e.message; }
+  finally { orderBusy.value = false; }
+}
 
 async function runAi() {
   ai.value = await api.post(`${B}/ai`);
@@ -136,7 +157,7 @@ const radar = computed(() => {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-2xl font-black">Trading <span class="gradient-text">(paper)</span></h1>
-        <p class="text-xs text-white/40 mt-1">Alpaca paper account. Read-only. Auto-trade loop: {{ status?.autoTradeLoop ? 'ON' : 'OFF' }}. Attention signals are not trade advice.</p>
+        <p class="text-xs text-white/40 mt-1">Alpaca paper account, fake money. The button places one small paper order per click. Auto-trade loop: {{ status?.autoTradeLoop ? 'ON' : 'OFF' }}. Attention signals are not trade advice.</p>
       </div>
       <div class="flex gap-2 items-center">
         <input v-model.lazy="symbol" class="input !w-28 uppercase" aria-label="Ticker" maxlength="6" @input="symbol = symbol.toUpperCase()" />
@@ -160,6 +181,32 @@ const radar = computed(() => {
       </form>
       <span v-if="errors.watchlist" class="text-xs text-amber-300" role="alert">{{ errors.watchlist }}</span>
     </div>
+
+    <SectionCard title="What to trade" subtitle="Rule-based pick from attention signals. Paper account only, fake money.">
+      <div v-if="rec" class="flex flex-wrap items-center gap-4">
+        <div>
+          <button class="text-2xl font-black underline-offset-2 hover:underline" @click="symbol = rec.symbol">{{ rec.symbol }}</button>
+          <div class="text-xs text-white/50">{{ rec.name }} · {{ rec.strength }} attention · x{{ rec.attentionRatio }} vs 24h ago</div>
+        </div>
+        <ul class="text-sm text-white/70 list-disc pl-5 space-y-0.5">
+          <li v-for="(r, i) in rec.reasons" :key="i">{{ r }}</li>
+          <li v-if="rec.runnerUps?.length" class="text-white/40">Runner-up: {{ rec.runnerUps.join(', ') }}</li>
+        </ul>
+        <div class="ml-auto flex flex-col items-end gap-1">
+          <button class="px-4 py-2 text-sm font-bold rounded-lg bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-40"
+            :disabled="orderBusy" @click="placePaperOrder">
+            {{ orderBusy ? 'Placing...' : `Paper trade: buy ${rec.suggestedQty} ${rec.symbol}` }}
+          </button>
+          <span class="text-[11px] text-white/40">Market order, day. One click = one small order. Never live.</span>
+        </div>
+      </div>
+      <p v-else class="text-sm text-white/50">{{ recNote || 'No attention signal right now - nothing to recommend.' }}</p>
+      <p v-if="orderResult" class="mt-2 text-sm text-emerald-300" role="status">
+        Paper order placed: {{ orderResult.side }} {{ orderResult.qty }} {{ orderResult.symbol }} ({{ orderResult.status }})
+      </p>
+      <p v-if="errors.paperOrder" class="mt-2 text-sm text-rose-300" role="alert">Paper order failed: {{ errors.paperOrder }}</p>
+      <p v-if="rec" class="mt-2 text-[11px] text-white/35">{{ rec.disclaimer }}</p>
+    </SectionCard>
 
     <div v-if="errors.account" class="glass-card text-amber-300 text-sm" role="alert">Account unavailable: {{ errors.account }}</div>
     <div v-else class="grid grid-cols-2 md:grid-cols-4 gap-3">
