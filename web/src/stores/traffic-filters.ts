@@ -22,6 +22,7 @@ export const useFiltersStore = defineStore('traffic-filters', {
     preset: 'last-28',
     compare: 'previous' as 'previous' | 'year',
     loaded: false,
+    error: null as string | null,
   }),
   getters: {
     params(): Record<string, string> {
@@ -41,9 +42,15 @@ export const useFiltersStore = defineStore('traffic-filters', {
   },
   actions: {
     async load() {
-      const data = await api.get<{ websites: Website[] }>('/api/v2/traffic/websites');
-      this.websites = data.websites;
-      this.loaded = true;
+      this.error = null;
+      try {
+        const data = await api.get<{ websites: Website[] }>('/api/v2/traffic/websites');
+        this.websites = data.websites;
+        this.loaded = true;
+      } catch (e) {
+        this.error = e instanceof Error ? e.message : 'failed to load websites';
+        this.loaded = true;
+      }
     },
   },
 });

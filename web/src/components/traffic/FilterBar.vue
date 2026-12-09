@@ -27,5 +27,8 @@ const filters = useFiltersStore();
         <option value="year">vs previous year</option>
       </select>
     </div>
+    <div v-if="filters.error" class="max-w-[1400px] mx-auto mt-2 text-sm text-red-300" role="alert">
+      Website list failed to load: {{ filters.error }}. Traffic data below may be incomplete.
+    </div>
   </div>
 </template>
