@@ -17,13 +17,30 @@ DISCLAIMER = ("Paper trading only. Attention is not trade advice; the Alpaca pap
               "The auto-trade loop stays off - an order is placed only when you click the button.")
 
 
-def recommend(rows: List[dict]) -> Optional[dict]:
-    """rows: raw per-source mention rows from social.latest_rows(). Returns the recommendation or None."""
+def recommend(rows: List[dict], is_tradable=None) -> Optional[dict]:
+    """rows: raw per-source mention rows from social.latest_rows(). Returns the recommendation or None.
+    is_tradable(symbol) -> True/False/None (unknown): the pick skips symbols Alpaca cannot trade
+    (False); unknown keeps the symbol eligible so a broker outage never blanks the page."""
     agg = signals.aggregate_mentions(rows)
     sigs = signals.scan(agg[:25])
     if not sigs:
         return None
-    top = sigs[0]
+    top = None
+    fallback = None
+    for s in sigs:
+        if is_tradable is None:
+            top = s
+            break
+        t = is_tradable(s["ticker"])
+        if t is True:
+            top = s
+            break
+        if t is None and fallback is None:
+            fallback = s  # tradability unknown: usable only if nothing is confirmed tradable
+    if top is None:
+        top = fallback
+    if top is None:
+        return None  # every signal is an asset Alpaca cannot trade
     name = top.get("name") or top["ticker"]
     change = top["mentions"] - top["baseline"]
     change_pct = round((top["mentions"] / top["baseline"] - 1) * 100) if top["baseline"] else None
@@ -43,6 +60,6 @@ def recommend(rows: List[dict]) -> Optional[dict]:
             else f"{top['mentions']} mentions in the latest snapshot.",
             "Ranked by attention ratio, the same deterministic rule as the signals list.",
         ],
-        "runnerUps": [s["ticker"] for s in sigs[1:3]],
+        "runnerUps": [s["ticker"] for s in sigs if s is not top][:3],
         "disclaimer": DISCLAIMER,
     }

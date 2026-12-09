@@ -56,8 +56,17 @@ def _get(url: str, params: Optional[dict] = None) -> Any:
     except httpx.HTTPError as e:
         raise AlpacaError("Alpaca request failed") from e
     if r.status_code >= 400:
-        raise AlpacaError(f"Alpaca request failed ({r.status_code})")  # never include headers or body
+        raise AlpacaError(f"Alpaca request failed ({r.status_code}): {_error_message(r)}")
     return r.json()
+
+
+def _error_message(r: httpx.Response) -> str:
+    """Alpaca's own short error text ({"message": ...}), capped; never headers or request data."""
+    try:
+        msg = r.json().get("message")
+    except Exception:
+        msg = None
+    return str(msg)[:200] if msg else "no detail"
 
 
 def _cached(key: str, ttl: float, fn: Callable[[], Any]) -> Any:
@@ -93,6 +102,35 @@ def orders(limit: int = 25) -> list:
     return paper_read("orders", {"status": "all", "limit": min(max(limit, 1), 100), "direction": "desc"})
 
 
+def asset(symbol: str) -> Optional[dict]:
+    """GET paper /v2/assets/{symbol}: the asset dict, or None when Alpaca does not carry it (404)."""
+    symbol = valid_ticker(symbol)
+    try:
+        return paper_read(f"assets/{symbol}")
+    except AlpacaError as e:
+        if "(404)" in str(e):
+            return None
+        raise
+
+
+ASSET_TTL = 6 * 3600  # assets rarely change; cache the tradability check per symbol
+
+
+def tradable(symbol: str) -> Optional[bool]:
+    """True: tradable on Alpaca. False: not found or not tradable. None: unknown (no keys / broker error)."""
+    symbol = valid_ticker(symbol)
+    hit = _cache.get(f"asset:{symbol}")
+    if hit and time.time() - hit[0] < ASSET_TTL:
+        return hit[1]
+    try:
+        a = asset(symbol)
+    except AlpacaError:
+        return None  # broker unreachable or keys missing: unknown, do not block
+    result = bool(a and a.get("tradable"))
+    _cache[f"asset:{symbol}"] = (time.time(), result)
+    return result
+
+
 MAX_PAPER_QTY = 10          # the button trades small; sizing is not the point of paper
 MAX_PAPER_NOTIONAL = 1000.0  # USD cap per click, checked against the latest daily close
 DOUBLE_CLICK_WINDOW = 10.0   # seconds: reject a second order for the same symbol inside this window
@@ -108,7 +146,7 @@ def _post(url: str, payload: dict) -> Any:
     except httpx.HTTPError as e:
         raise AlpacaError("Alpaca request failed") from e
     if r.status_code >= 400:
-        raise AlpacaError(f"Alpaca request failed ({r.status_code})")  # never include headers or body
+        raise AlpacaError(f"Alpaca request failed ({r.status_code}): {_error_message(r)}")
     return r.json()
 
 
@@ -129,6 +167,8 @@ def submit_paper_order(symbol: str, qty: int, client_order_id: Optional[str] = N
     now = time.time()
     if now - _last_submit.get(symbol, 0.0) < DOUBLE_CLICK_WINDOW:
         raise DuplicateOrder(f"an order for {symbol} was placed seconds ago; wait and check the orders list")
+    if tradable(symbol) is False:
+        raise ValueError(f"{symbol} is not tradable on Alpaca (unknown or suspended asset)")
     b = bars(symbol, "1M").get("bars") or []
     if not b:
         raise AlpacaError("No recent price data; refusing to size the order")

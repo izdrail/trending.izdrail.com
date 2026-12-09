@@ -29,6 +29,9 @@ def _client(monkeypatch):
 
 def _bars_response(close: float):
     def fake_get(url, params, headers):
+        if url.startswith(guards.PAPER_TRADING_URL):  # the tradability asset check
+            return httpx.Response(200, json={"symbol": url.rsplit("/", 1)[-1], "tradable": True, "class": "us_equity"},
+                                  request=httpx.Request("GET", url))
         assert url.startswith(guards.DATA_URL)  # bars always come from the data host, never a trading host
         return httpx.Response(200, json={"bars": [{"t": "2026-12-08T00:00:00Z", "o": close, "h": close, "l": close, "c": close, "v": 1}]},
                               request=httpx.Request("GET", url))
@@ -58,6 +61,50 @@ def test_recommend_picks_top_attention_signal():
     assert rec["strength"] == "strong" and rec["attentionRatio"] == 4.0
     assert rec["runnerUps"] == ["BBB"]
     assert "paper" in rec["disclaimer"].lower()
+
+
+def test_recommend_skips_untradable_signals():
+    # AAA has the strongest signal but Alpaca cannot trade it; BBB must win (the PWC 502 bug).
+    rec = recommend.recommend(ROWS, is_tradable=lambda s: {"AAA": False, "BBB": True}.get(s))
+    assert rec["symbol"] == "BBB"
+    assert rec["runnerUps"] == ["AAA"]
+
+
+def test_recommend_none_when_everything_untradable():
+    assert recommend.recommend(ROWS, is_tradable=lambda s: False) is None
+
+
+def test_recommend_falls_back_when_tradability_unknown():
+    assert recommend.recommend(ROWS, is_tradable=lambda s: None)["symbol"] == "AAA"
+    assert recommend.recommend(ROWS, is_tradable=lambda s: {"AAA": None, "BBB": True}.get(s))["symbol"] == "BBB"
+
+
+def test_paper_order_rejects_untradable_asset(monkeypatch):
+    monkeypatch.setattr(alpaca, "tradable", lambda s: False)
+    monkeypatch.setattr(alpaca, "_send", _bars_response(10.0))
+    monkeypatch.setattr(httpx.Client, "post", _accepted_post({}))
+    with _client(monkeypatch) as c:
+        r = c.post("/api/v2/trading/paper-order", json={"symbol": "PWC", "qty": 1})
+        assert r.status_code == 400
+        assert "not tradable" in r.json()["detail"]
+
+
+def test_alpaca_error_carries_alpacas_message():
+    from app.trading.alpaca import _error_message
+    r = httpx.Response(404, json={"code": 40410000, "message": "asset not found for PWC"},
+                       request=httpx.Request("GET", "https://x"))
+    assert _error_message(r) == "asset not found for PWC"
+    plain = httpx.Response(500, text="oops", request=httpx.Request("GET", "https://x"))
+    assert _error_message(plain) == "no detail"
+
+
+def test_asset_404_returns_none(monkeypatch):
+    for k, v in PAPER_ENV.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(alpaca, "_send", lambda url, params, headers: httpx.Response(
+        404, json={"code": 40410000, "message": "asset not found for PWC"}, request=httpx.Request("GET", url)))
+    assert alpaca.asset("PWC") is None
+    assert alpaca.tradable("PWC") is False
 
 
 def test_recommend_none_without_signals():

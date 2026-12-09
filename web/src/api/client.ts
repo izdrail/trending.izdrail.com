@@ -18,7 +18,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (res.status === 401 && !path.startsWith('/api/auth/') && location.pathname !== '/login') {
     location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);  // session expired
   }
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? `request failed (${res.status})`);
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? data?.detail ?? `request failed (${res.status})`);
   return data as T;
 }
 

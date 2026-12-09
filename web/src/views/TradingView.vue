@@ -6,7 +6,7 @@ import SectionCard from '../components/SectionCard.vue';
 
 const B = '/api/v2/trading';
 const RANGES = ['1D', '1W', '1M', '1Y', '5Y'];
-const symbol = ref('SPY');
+const symbol = ref('UEC');
 const range = ref('1M');
 const status = ref<any>(null);
 const account = ref<any>(null);
