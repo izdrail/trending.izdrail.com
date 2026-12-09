@@ -13,3 +13,4 @@ textblob~=0.17.1
 python-dotenv~=1.0.0
 feedparser~=6.0.10
 vaderSentiment~=3.3.2
+reportlab~=4.0
