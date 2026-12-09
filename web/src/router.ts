@@ -14,6 +14,23 @@ const router = createRouter({
     { path: '/titles', name: 'titles', component: () => import('./views/TitlesView.vue') },
     { path: '/instagram', name: 'instagram', component: () => import('./views/InstagramView.vue') },
     { path: '/trading', name: 'trading', component: () => import('./views/TradingView.vue') },
+    {
+      path: '/traffic',
+      component: () => import('./views/traffic/TrafficLayout.vue'),
+      children: [
+        { path: '', redirect: { name: 'traffic-overview' } },
+        { path: 'overview', name: 'traffic-overview', component: () => import('./views/traffic/OverviewView.vue') },
+        { path: 'websites', name: 'traffic-websites', component: () => import('./views/traffic/WebsitesView.vue') },
+        { path: 'performance', name: 'traffic-performance', component: () => import('./views/traffic/PerformanceView.vue') },
+        { path: 'keywords', name: 'traffic-keywords', component: () => import('./views/traffic/KeywordsView.vue') },
+        { path: 'insights', name: 'traffic-insights', component: () => import('./views/traffic/InsightsView.vue') },
+        { path: 'reports', name: 'traffic-reports', component: () => import('./views/traffic/ReportsView.vue') },
+        { path: 'indexnow', name: 'traffic-indexnow', component: () => import('./views/traffic/IndexNowView.vue') },
+        { path: 'alerts', name: 'traffic-alerts', component: () => import('./views/traffic/AlertsView.vue') },
+        { path: 'integrations', name: 'traffic-integrations', component: () => import('./views/traffic/IntegrationsView.vue') },
+        { path: 'settings', name: 'traffic-settings', component: () => import('./views/traffic/SettingsView.vue') },
+      ],
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });
