@@ -83,3 +83,10 @@ def test_spoofed_forwarded_for_cannot_dodge_the_limit(secured):
         secured.post("/api/auth/login", json={"username": "stefan", "password": "bad"}, headers={"x-forwarded-for": f"10.0.0.{i}"})
     r = secured.post("/api/auth/login", json={"username": "stefan", "password": "correct horse"}, headers={"x-forwarded-for": "9.9.9.9"})
     assert r.status_code == 429
+
+
+def test_spa_index_served_no_cache(secured):
+    # The shell must revalidate so a new deploy's hashed bundle reaches open browsers.
+    r = secured.get("/some/spa/route")
+    assert r.status_code == 200
+    assert "no-cache" in r.headers.get("cache-control", "")

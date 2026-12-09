@@ -25,5 +25,6 @@ def register(app: FastAPI) -> None:
         if "." in path.rsplit("/", 1)[-1]:  # missing asset: a real 404, not index.html
             return JSONResponse(status_code=404, content={"detail": "Not Found"})
         if spa_index().exists():
-            return FileResponse(spa_index())
+            # no-cache: the browser must revalidate index.html so a new deploy's hashed bundle is picked up.
+            return FileResponse(spa_index(), headers={"Cache-Control": "no-cache"})
         return JSONResponse(status_code=404, content={"error": "UI not built", "message": "web/dist is missing."})
