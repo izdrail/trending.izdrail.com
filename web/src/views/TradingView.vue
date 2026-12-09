@@ -75,11 +75,15 @@ watch(symbol, loadChatter);
 onBeforeUnmount(() => window.clearTimeout(poll));
 
 async function placePaperOrder() {
-  if (!rec.value || orderBusy.value) return;
-  const r0 = rec.value;
-  if (!window.confirm(`Place a PAPER order on the Alpaca paper account (fake money)?\nBuy ${r0.suggestedQty} share(s) of ${r0.symbol} at market.`)) return;
+  if (orderBusy.value) return;
   orderBusy.value = true;
   try {
+    // Refresh the pick at click time: an open page can hold a recommendation the server has since replaced.
+    const fresh: any = await api.get(`${B}/recommendation`);
+    rec.value = fresh.recommendation; recNote.value = fresh.reason ?? '';
+    const r0 = rec.value;
+    if (!r0) { errors.value.paperOrder = recNote.value || 'No tradable recommendation right now.'; return; }
+    if (!window.confirm(`Place a PAPER order on the Alpaca paper account (fake money)?\nBuy ${r0.suggestedQty} share(s) of ${r0.symbol} at market.`)) return;
     const r: any = await api.post(`${B}/paper-order`, { symbol: r0.symbol, qty: r0.suggestedQty, client_order_id: crypto.randomUUID() });
     orderResult.value = r.order;
     delete errors.value.paperOrder;
