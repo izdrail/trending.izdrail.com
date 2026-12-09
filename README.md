@@ -1,7 +1,7 @@
 
 ## Trading (paper only)
 
-Merged from wsb-trader (#90). Alpaca PAPER account, read-only, display-only. The auto-trade loop is OFF and the API has no order endpoints.
+Merged from wsb-trader (#90). Alpaca PAPER account. One manual paper-order endpoint (small capped market buys, one per click); everything else is read-only. The auto-trade loop is OFF.
 Env: `ALPACA_API_KEY`, `ALPACA_SECRET_KEY` (paper keys), optional `AUTO_TRADE_LOOP` (leave off). The UI is at `/trading`.
 
 ```bash

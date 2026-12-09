@@ -23,6 +23,8 @@ def _now():
 def _alpaca(fn, *a, **kw):
     try:
         return fn(*a, **kw)
+    except alpaca.DuplicateOrder:
+        raise  # the route maps this to 429, not a broker failure
     except alpaca.NotConfigured:
         raise HTTPException(503, "Alpaca paper keys are not configured")
     except ValueError as e:
@@ -110,11 +112,21 @@ def recommendation(db: Session = Depends(get_db)):
 def paper_order(body: dict = Body(...)):
     """Place the button's order: one small market BUY on the Alpaca PAPER account. Never live, never automatic."""
     symbol = str(body.get("symbol") or "")
+    raw_qty = body.get("qty", 1)
+    if isinstance(raw_qty, bool) or not isinstance(raw_qty, int):
+        if isinstance(raw_qty, str) and raw_qty.isdigit():
+            raw_qty = int(raw_qty)
+        else:
+            raise HTTPException(400, "qty must be a whole number")
+    if raw_qty == 0:
+        raise HTTPException(400, "qty must be at least 1")
+    client_order_id = body.get("client_order_id")
+    if client_order_id is not None and not isinstance(client_order_id, str):
+        raise HTTPException(400, "client_order_id must be a string")
     try:
-        qty = int(body.get("qty") or 1)
-    except (TypeError, ValueError):
-        raise HTTPException(400, "qty must be a whole number")
-    o = _alpaca(alpaca.submit_paper_order, symbol, qty)
+        o = _alpaca(alpaca.submit_paper_order, symbol, raw_qty, client_order_id)
+    except alpaca.DuplicateOrder as e:
+        raise HTTPException(429, str(e))
     return {"order": {"id": o.get("id"), "status": o.get("status"), "symbol": o.get("symbol"),
                       "qty": o.get("qty"), "side": o.get("side"), "type": o.get("type"),
                       "submittedAt": o.get("submitted_at")},

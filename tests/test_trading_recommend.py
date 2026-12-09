@@ -18,6 +18,7 @@ ROWS = [
 @pytest.fixture(autouse=True)
 def _clear_alpaca_cache():
     alpaca._cache.clear()
+    alpaca.reset_submit_guard_for_tests()
 
 
 def _client(monkeypatch):
@@ -126,3 +127,27 @@ def test_paper_order_requires_keys(monkeypatch):
     monkeypatch.delenv("ALPACA_SECRET_KEY", raising=False)
     with TestClient(create_app(start_scheduler=False)) as c:
         assert c.post("/api/v2/trading/paper-order", json={"symbol": "AAA"}).status_code == 503
+
+
+def test_paper_order_rejects_zero_and_non_integer_qty(monkeypatch):
+    monkeypatch.setattr(alpaca, "_send", _bars_response(10.0))
+    monkeypatch.setattr(httpx.Client, "post", _accepted_post({}))
+    with _client(monkeypatch) as c:
+        assert c.post("/api/v2/trading/paper-order", json={"symbol": "AAA", "qty": 0}).status_code == 400
+        assert c.post("/api/v2/trading/paper-order", json={"symbol": "AAA", "qty": 1.5}).status_code == 400
+        assert c.post("/api/v2/trading/paper-order", json={"symbol": "AAA", "qty": True}).status_code == 400
+        assert c.post("/api/v2/trading/paper-order", json={"symbol": "AAA", "qty": "2"}).status_code == 201  # digit string ok
+
+
+def test_paper_order_double_click_guard_and_client_order_id(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(alpaca, "_send", _bars_response(10.0))
+    monkeypatch.setattr(httpx.Client, "post", _accepted_post(captured))
+    with _client(monkeypatch) as c:
+        r = c.post("/api/v2/trading/paper-order", json={"symbol": "AAA", "qty": 1, "client_order_id": "uuid-1"})
+        assert r.status_code == 201
+        assert captured["json"]["client_order_id"] == "uuid-1"  # Alpaca dedupes on this
+        again = c.post("/api/v2/trading/paper-order", json={"symbol": "AAA", "qty": 1, "client_order_id": "uuid-2"})
+        assert again.status_code == 429  # same symbol inside the double-click window
+        other = c.post("/api/v2/trading/paper-order", json={"symbol": "BBB", "qty": 1})
+        assert other.status_code == 201  # a different symbol is not blocked

@@ -80,7 +80,7 @@ async function placePaperOrder() {
   if (!window.confirm(`Place a PAPER order on the Alpaca paper account (fake money)?\nBuy ${r0.suggestedQty} share(s) of ${r0.symbol} at market.`)) return;
   orderBusy.value = true;
   try {
-    const r: any = await api.post(`${B}/paper-order`, { symbol: r0.symbol, qty: r0.suggestedQty });
+    const r: any = await api.post(`${B}/paper-order`, { symbol: r0.symbol, qty: r0.suggestedQty, client_order_id: crypto.randomUUID() });
     orderResult.value = r.order;
     delete errors.value.paperOrder;
     load('orders', 'orders?limit=15', (v) => (orders.value = v as any[]));
