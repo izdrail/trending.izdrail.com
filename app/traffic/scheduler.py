@@ -52,9 +52,11 @@ class TrafficScheduler:
         db = self._session_factory()
         try:
             now = datetime.now(self._tz())
-            key = f"{now.date().isoformat()} {self._daily_time()}"
-            if now.strftime("%H:%M") == self._daily_time() and self._last_daily_key != key:
-                self._last_daily_key = key
+            # Fire once per day at or after the daily time (never exact-minute
+            # equality: a tick landing a minute late must not skip the day).
+            today_key = now.date().isoformat()
+            if now.strftime("%H:%M") >= self._daily_time() and self._last_daily_key != today_key:
+                self._last_daily_key = today_key
                 n = engine.enqueue_daily(db)
                 logger.info(f"traffic daily sync enqueued: {n} jobs")
             done = engine.process_jobs(db, self._providers_or_build())
@@ -77,6 +79,13 @@ class TrafficScheduler:
         if self._env.get("TRAFFIC_SYNC_ENABLED", "false").lower() != "true":
             logger.info("traffic sync scheduler disabled")
             return
+        db = self._session_factory()
+        try:
+            recovered = engine.recover_stuck_jobs(db)
+            if recovered:
+                logger.warning(f"traffic scheduler: reset {recovered} stuck running jobs on start")
+        finally:
+            db.close()
         self._task = asyncio.create_task(self._loop())
         logger.info(f"traffic sync scheduler started: daily {self._daily_time()} "
                     f"{self._env.get('TRAFFIC_SYNC_TIMEZONE', 'Europe/London')}")

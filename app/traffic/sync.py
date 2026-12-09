@@ -192,7 +192,9 @@ def enqueue_daily(db: Session) -> int:
     to_d = add_days(today(), -1)
     from_d = add_days(to_d, -2)
     n = 0
-    names = ["gsc", "ga4", "bing"]
+    names = ["gsc", "ga4"]
+    if os.environ.get("BING_WEBMASTER_API_KEY"):
+        names.append("bing")
     if os.environ.get("YANDEX_WEBMASTER_TOKEN"):
         names.append("yandex")
     if os.environ.get("CLOUDFLARE_ANALYTICS_TOKEN"):
@@ -223,6 +225,40 @@ def backoff_minutes(attempt: int) -> int:
     return min(120, 2 ** attempt)
 
 
+STUCK_RUNNING_MINUTES = 30
+
+CONSECUTIVE_FAILURES_FOR_ERROR = 3
+
+
+def recover_stuck_jobs(db: Session, max_minutes: int = STUCK_RUNNING_MINUTES) -> int:
+    """Reset jobs stuck in 'running' (dead worker, killed tick) back to queued.
+
+    Called on scheduler start and at the top of every process_jobs pass."""
+    cutoff = datetime.utcnow() - timedelta(minutes=max_minutes)
+    stuck = (db.query(m.TrSyncJob)
+             .filter(m.TrSyncJob.status == "running",
+                     m.TrSyncJob.started_at.isnot(None),
+                     m.TrSyncJob.started_at < cutoff)
+             .all())
+    for job in stuck:
+        job.status = "queued"
+        db.commit()
+        slog(db, job.id, job.provider, job.website_id, "warn",
+             f"job was stuck in running since {job.started_at.isoformat()}; reset to queued")
+    return len(stuck)
+
+
+def _consecutive_failed_jobs(db: Session, provider: str) -> int:
+    n = 0
+    for j in (db.query(m.TrSyncJob).filter(m.TrSyncJob.provider == provider)
+              .order_by(m.TrSyncJob.id.desc()).limit(20)):
+        if j.status == "failed":
+            n += 1
+        else:
+            break
+    return n
+
+
 _running = threading.Lock()
 
 
@@ -232,6 +268,7 @@ def process_jobs(db: Session, providers: Dict[str, Any]) -> int:
         return 0
     processed = 0
     try:
+        recover_stuck_jobs(db)
         while True:
             job = (db.query(m.TrSyncJob)
                    .filter(m.TrSyncJob.status == "queued",
@@ -248,6 +285,7 @@ def process_jobs(db: Session, providers: Dict[str, Any]) -> int:
 
 
 def run_job(db: Session, providers: Dict[str, Any], job: m.TrSyncJob) -> None:
+    job_id = job.id
     provider = job.provider
     website_id = job.website_id
     from_d, to_d = job.date_from, job.date_to
@@ -281,22 +319,30 @@ def run_job(db: Session, providers: Dict[str, Any], job: m.TrSyncJob) -> None:
         set_connection_status(db, provider, "ok", f"last sync {from_d}..{to_d}: {written} rows")
         slog(db, job.id, provider, website_id, "info", f"sync done: {written} rows written")
     except Exception as e:
+        # The session may hold a failed flush; roll back before touching it,
+        # then re-read the job rather than trusting the stale instance.
+        db.rollback()
         msg = redact(str(e))
         perr = e if isinstance(e, ProviderError) else ProviderError(msg, retryable=False)
+        job = db.query(m.TrSyncJob).get(job_id)
         if perr.retryable and job.attempts < job.max_attempts:
             mins = backoff_minutes(job.attempts)
             job.status = "queued"
             job.error = msg
             job.next_retry_at = datetime.utcnow() + timedelta(minutes=mins)
             db.commit()
-            slog(db, job.id, provider, website_id, "warn", f"retryable error ({msg}); retry in {mins}m")
+            slog(db, job_id, provider, website_id, "warn", f"retryable error ({msg}); retry in {mins}m")
         else:
             job.status = "failed"
             job.finished_at = datetime.utcnow()
             job.error = msg
             db.commit()
-            set_connection_status(db, provider, "error", error=msg)
-            slog(db, job.id, provider, website_id, "error", f"sync failed: {msg}")
+            # A single bad site must not mark the whole connection broken:
+            # connection goes to error after N consecutive failed jobs, or
+            # immediately on a non-retryable 401/403 (credentials are wrong).
+            if (isinstance(e, ProviderError) and not e.retryable and e.status in (401, 403)) or                     _consecutive_failed_jobs(db, provider) >= CONSECUTIVE_FAILURES_FOR_ERROR:
+                set_connection_status(db, provider, "error", error=msg)
+            slog(db, job_id, provider, website_id, "error", f"sync failed: {msg}")
 
 
 # ---------- Per-provider upserts ----------

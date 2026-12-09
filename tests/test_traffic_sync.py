@@ -188,7 +188,7 @@ def test_scheduler_daily_enqueue_once(db):
         @staticmethod
         def now(tz):
             from datetime import datetime as _dt
-            return _dt(2026, 12, 9, 6, 30, tzinfo=tz)
+            return _dt(2026, 12, 9, 6, 45, tzinfo=tz)  # after 06:30: must still fire
 
     import app.traffic.scheduler as sched_mod
     orig = sched_mod.datetime
@@ -198,7 +198,7 @@ def test_scheduler_daily_enqueue_once(db):
         jobs1 = db.query(m.TrSyncJob).count()
         sched.tick()  # same minute: no duplicate enqueue
         assert db.query(m.TrSyncJob).count() == jobs1
-        assert jobs1 == 3  # gsc + ga4 + bing (yandex/cloudflare env absent)
+        assert jobs1 == 2  # gsc + ga4 (bing/yandex/cloudflare keys absent)
     finally:
         sched_mod.datetime = orig
 
@@ -290,3 +290,100 @@ def test_google_token_cache_is_threadsafe(monkeypatch):
         t.join()
     assert calls["n"] >= 1  # at least one exchange; no crash, no corrupt cache
     assert google_mod._cached["token"] == "ya29.x"
+
+
+# -- review fixes ------------------------------------------------------------
+
+def test_recover_stuck_jobs(db):
+    from datetime import datetime as _dt, timedelta as _td
+
+    w = _website(db)
+    job = m.TrSyncJob(provider="gsc", website_id=w.id, date_from="2026-12-01", date_to="2026-12-01",
+                      status="running", started_at=_dt.utcnow() - _td(minutes=45), attempts=1)
+    db.add(job)
+    db.commit()
+    assert engine.recover_stuck_jobs(db) == 1
+    db.refresh(job)
+    assert job.status == "queued"
+    log = db.query(m.TrSyncLog).filter_by(job_id=job.id, level="warn").one()
+    assert "stuck in running" in log.message
+    # a fresh running job is left alone
+    job2 = m.TrSyncJob(provider="gsc", website_id=w.id, date_from="2026-12-02", date_to="2026-12-02",
+                       status="running", started_at=_dt.utcnow(), attempts=1)
+    db.add(job2)
+    db.commit()
+    assert engine.recover_stuck_jobs(db) == 0
+
+
+def test_process_jobs_recovers_stuck_then_runs(db):
+    from datetime import datetime as _dt, timedelta as _td
+
+    w = _website(db)
+    db.add(m.TrWebsiteProviderMapping(website_id=w.id, provider="gsc", external_id="sc-domain:example.com"))
+    job = m.TrSyncJob(provider="gsc", website_id=w.id, date_from="2026-12-01", date_to="2026-12-01",
+                      status="running", started_at=_dt.utcnow() - _td(minutes=60), attempts=1)
+    db.add(job)
+    db.commit()
+    engine.process_jobs(db, {"gsc": StubGsc(daily=[GscDayRow("2026-12-01", 1, 2, 0.5, 5.0)])})
+    db.refresh(job)
+    assert job.status == "done"
+
+
+def test_run_job_rolls_back_on_integrity_error(db):
+    from sqlalchemy.exc import IntegrityError
+
+    w = _website(db)
+    db.add(m.TrWebsiteProviderMapping(website_id=w.id, provider="gsc", external_id="x"))
+    db.commit()
+
+    class CorruptGsc(StubGsc):
+        def daily_metrics(self, prop, f, t):
+            raise IntegrityError("INSERT INTO tr_daily_gsc_metrics", {}, Exception("unique constraint"))
+
+    job_id = engine.enqueue_sync(db, "gsc", w.id, "2026-12-01", "2026-12-01")
+    engine.run_job(db, {"gsc": CorruptGsc()}, db.query(m.TrSyncJob).get(job_id))
+    job = db.query(m.TrSyncJob).get(job_id)
+    assert job.status == "failed" and "unique constraint" in job.error
+    # session is usable afterwards
+    assert db.query(m.TrWebsite).count() == 1
+
+
+def test_connection_error_only_after_consecutive_failures(db):
+    w = _website(db)
+    db.add(m.TrWebsiteProviderMapping(website_id=w.id, provider="gsc", external_id="x"))
+    db.commit()
+
+    class FlakyGsc(StubGsc):
+        def daily_metrics(self, prop, f, t):
+            raise ProviderError("some transient site problem", retryable=False)
+
+    for i in range(2):
+        jid = engine.enqueue_sync(db, "gsc", w.id, f"2026-12-0{i+1}", f"2026-12-0{i+1}")
+        engine.run_job(db, {"gsc": FlakyGsc()}, db.query(m.TrSyncJob).get(jid))
+    conn = db.query(m.TrProviderConnection).filter_by(provider="gsc").first()
+    assert conn is None or conn.status != "error"  # one or two bad sites must not kill the connection
+    jid = engine.enqueue_sync(db, "gsc", w.id, "2026-12-03", "2026-12-03")
+    engine.run_job(db, {"gsc": FlakyGsc()}, db.query(m.TrSyncJob).get(jid))
+    conn = db.query(m.TrProviderConnection).filter_by(provider="gsc").one()
+    assert conn.status == "error"  # third consecutive failure
+
+
+def test_connection_error_immediate_on_401(db):
+    w = _website(db)
+    db.add(m.TrWebsiteProviderMapping(website_id=w.id, provider="gsc", external_id="x"))
+    db.commit()
+
+    class UnauthorizedGsc(StubGsc):
+        def daily_metrics(self, prop, f, t):
+            raise ProviderError("google api auth/permission error (401)", retryable=False, status=401)
+
+    jid = engine.enqueue_sync(db, "gsc", w.id, "2026-12-01", "2026-12-01")
+    engine.run_job(db, {"gsc": UnauthorizedGsc()}, db.query(m.TrSyncJob).get(jid))
+    conn = db.query(m.TrProviderConnection).filter_by(provider="gsc").one()
+    assert conn.status == "error"
+
+
+def test_enqueue_daily_includes_bing_when_key_set(db, monkeypatch):
+    monkeypatch.setenv("BING_WEBMASTER_API_KEY", "k")
+    _website(db)
+    assert engine.enqueue_daily(db) == 3  # gsc + ga4 + bing
