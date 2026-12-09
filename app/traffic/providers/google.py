@@ -24,6 +24,10 @@ _GA4_DATA = "https://analyticsdata.googleapis.com/v1beta"
 _GA4_ADMIN = "https://analyticsadmin.googleapis.com/v1beta"
 
 _cached: Dict[str, Any] = {"token": None, "expires_at": 0.0}
+# Sync can run threaded; the token cache is process-global state.
+import threading as _threading
+
+_cache_lock = _threading.Lock()
 
 
 def reset_google_cache() -> None:
@@ -37,8 +41,9 @@ def google_configured() -> bool:
 
 
 def google_access_token(client: Optional[httpx.Client] = None) -> str:
-    if _cached["token"] and _cached["expires_at"] > time.time() + 60:
-        return _cached["token"]
+    with _cache_lock:
+        if _cached["token"] and _cached["expires_at"] > time.time() + 60:
+            return _cached["token"]
     if not google_configured():
         raise ProviderError("google integration not configured", retryable=False)
     own = client is None
@@ -51,7 +56,7 @@ def google_access_token(client: Optional[httpx.Client] = None) -> str:
             "grant_type": "refresh_token",
         }, headers={"content-type": "application/x-www-form-urlencoded"})
     except httpx.HTTPError as e:
-        raise ProviderError(f"google token exchange network error", retryable=True) from e
+        raise ProviderError("google token exchange network error", retryable=True) from None
     finally:
         if own:
             client.close()
@@ -59,9 +64,10 @@ def google_access_token(client: Optional[httpx.Client] = None) -> str:
         raise ProviderError(f"google token exchange failed ({res.status_code})",
                             retryable=res.status_code >= 500, status=res.status_code)
     data = res.json()
-    _cached["token"] = data["access_token"]
-    _cached["expires_at"] = time.time() + float(data.get("expires_in", 3600))
-    return _cached["token"]
+    with _cache_lock:
+        _cached["token"] = data["access_token"]
+        _cached["expires_at"] = time.time() + float(data.get("expires_in", 3600))
+        return _cached["token"]
 
 
 def google_fetch(client: httpx.Client, method: str, url: str, **kwargs) -> httpx.Response:
@@ -72,12 +78,13 @@ def google_fetch(client: httpx.Client, method: str, url: str, **kwargs) -> httpx
     headers.update(kwargs.pop("headers", {}) or {})
     try:
         res = client.request(method, url, headers=headers, timeout=45.0, **kwargs)
-    except httpx.HTTPError as e:
-        raise ProviderError("google api network error", retryable=True) from e
+    except httpx.HTTPError:
+        raise ProviderError("google api network error", retryable=True) from None
     if res.status_code == 429 or res.status_code >= 500:
         raise ProviderError(f"google api {res.status_code}", retryable=True, status=res.status_code)
     if res.status_code in (401, 403):
-        _cached["token"] = None
+        with _cache_lock:
+            _cached["token"] = None
         raise ProviderError(f"google api auth/permission error ({res.status_code})",
                             retryable=False, status=res.status_code)
     return res

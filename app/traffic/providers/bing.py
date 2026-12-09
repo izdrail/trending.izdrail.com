@@ -57,7 +57,7 @@ def _call(client: httpx.Client, method: str, params: Dict[str, str]) -> Any:
     try:
         res = client.get(f"{BASE}/{method}", params={**params, "apikey": key}, timeout=30.0)
     except httpx.HTTPError as e:
-        raise ProviderError("Bing API network error", retryable=True) from e
+        raise ProviderError("Bing API network error", retryable=True) from None
     if res.status_code in (401, 403):
         raise ProviderError(f"Bing API auth failed ({res.status_code}) - check the API key",
                             retryable=False, status=res.status_code)

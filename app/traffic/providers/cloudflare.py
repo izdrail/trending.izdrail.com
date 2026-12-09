@@ -125,7 +125,7 @@ class CloudflareAnalyticsProvider:
         try:
             res = self._client.request(method, url, timeout=30.0, **kwargs)
         except httpx.HTTPError as e:
-            raise ProviderError("Cloudflare API network error", retryable=True) from e
+            raise ProviderError("Cloudflare API network error", retryable=True) from None
         if res.status_code in (401, 403):
             raise ProviderError(f"Cloudflare API auth failed ({res.status_code}) - check the token and its "
                                 "Zone Analytics Read / Zone Read permissions", retryable=False, status=res.status_code)
