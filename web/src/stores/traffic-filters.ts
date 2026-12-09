@@ -44,8 +44,9 @@ export const useFiltersStore = defineStore('traffic-filters', {
     async load() {
       this.error = null;
       try {
-        const data = await api.get<{ websites: Website[] }>('/api/v2/traffic/websites');
-        this.websites = data.websites;
+        const data = await api.get<Website[] | { websites: Website[] }>('/api/v2/traffic/websites');
+        // The endpoint returns a bare array; tolerate the wrapped shape too.
+        this.websites = Array.isArray(data) ? data : data.websites;
         this.loaded = true;
       } catch (e) {
         this.error = e instanceof Error ? e.message : 'failed to load websites';
