@@ -65,7 +65,7 @@ def _get(client: httpx.Client, path: str, params: List[Tuple[str, str]] = []) ->
                          headers={"Authorization": f"OAuth {token}", "Accept": "application/json"},
                          timeout=30.0)
     except httpx.HTTPError as e:
-        raise ProviderError("Yandex API network error", retryable=True) from e
+        raise ProviderError("Yandex API network error", retryable=True) from None
     if res.status_code in (401, 403):
         raise ProviderError(f"Yandex API auth failed ({res.status_code}) - check the OAuth token "
                             "and its webmaster:hostinfo scope", retryable=False, status=res.status_code)

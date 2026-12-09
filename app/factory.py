@@ -33,7 +33,12 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
             app.state.trading_collector = start_collector(SessionLocal)
             from app.trading import scrape
             app.state.trading_scraper = scrape.start_loop(SessionLocal)
+        from app.traffic.scheduler import TrafficScheduler
+        app.state.traffic_scheduler = TrafficScheduler(SessionLocal)
+        app.state.traffic_scheduler.start()
         yield
+        if getattr(app.state, "traffic_scheduler", None):
+            await app.state.traffic_scheduler.stop()
         for t in ("trading_collector", "trading_scraper"):
             if getattr(app.state, t, None):
                 getattr(app.state, t).cancel()
