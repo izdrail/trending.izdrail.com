@@ -436,6 +436,9 @@ def integrations_status(db: Session = Depends(get_db)):
     connections = [dict(r) for r in db.execute(_text("SELECT * FROM tr_provider_connections ORDER BY provider")).mappings().all()]
     properties = [dict(r) for r in db.execute(_text("SELECT * FROM tr_provider_properties ORDER BY provider, external_id")).mappings().all()]
     jobs = [dict(r) for r in db.execute(_text("SELECT provider, status, COUNT(*) n FROM tr_sync_jobs GROUP BY provider, status")).mappings().all()]
+    mapped_counts = {r["provider"]: r["c"] for r in db.execute(_text(
+        "SELECT provider, COUNT(*) c FROM tr_website_provider_mappings GROUP BY provider")).mappings().all()}
+    yandex_rows = db.execute(_text("SELECT COUNT(*) c FROM tr_daily_yandex_metrics")).scalar() or 0
     recent = [dict(r) for r in db.execute(_text("""SELECT j.*, w.domain website_domain FROM tr_sync_jobs j
         LEFT JOIN tr_websites w ON w.id = j.website_id ORDER BY j.queued_at DESC LIMIT 15""")).mappings().all()]
     providers = get_providers()
@@ -450,6 +453,7 @@ def integrations_status(db: Session = Depends(get_db)):
     gsc_cfg, ga4_cfg = _cfg("gsc"), _cfg("ga4")
     return {
         "connections": connections, "properties": properties, "jobs": jobs, "recentJobs": recent,
+        "mappedCounts": mapped_counts, "yandexRows": yandex_rows,
         "config": {
             "google": "configured" if "configured" in (gsc_cfg, ga4_cfg) else "unconfigured",
             "bing": _cfg("bing"),

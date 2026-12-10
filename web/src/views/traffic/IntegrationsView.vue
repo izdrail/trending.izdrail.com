@@ -55,6 +55,10 @@ const STATUS: Record<string, string> = {
         <p v-if="(data?.connections ?? []).find((c: any) => c.provider === p)?.last_error" class="text-xs text-rose-300 mt-1">
           {{ (data?.connections ?? []).find((c: any) => c.provider === p)?.last_error }}
         </p>
+        <p v-if="p === 'yandex' && (data?.mappedCounts?.yandex ?? 0) > 0 && !data?.yandexRows"
+           class="text-xs text-amber-300/80 mt-1" role="status">
+          {{ data.mappedCounts.yandex }} hosts mapped, no data loaded yet by Yandex
+        </p>
         <button class="btn-secondary !text-xs mt-3" :disabled="checking === p" @click="check(p)">
           {{ checking === p ? 'Checking…' : 'Check connection' }}
         </button>

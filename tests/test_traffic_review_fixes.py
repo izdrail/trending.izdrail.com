@@ -76,7 +76,7 @@ def _yx_client(handler):
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-def test_yandex_unloaded_host_404_is_empty_not_error(monkeypatch):
+def test_yandex_unloaded_host_404_is_empty_not_error(monkeypatch, caplog):
     """A registered host Yandex has not loaded yet answers 404 HOST_NOT_LOADED:
     that is 'no data' (empty result), never a failed sync job. Verified live against
     the Ya.Webmaster API on 2026-12-10 (38/38 mapped host_ids on the account, all 404)."""
@@ -93,9 +93,15 @@ def test_yandex_unloaded_host_404_is_empty_not_error(monkeypatch):
                                          "error_message": "Host not loaded in Ya.Webmaster yet"})
 
     p = yandex_mod.YandexWebmasterProvider(client=_yx_client(handler))
-    assert p.daily_metrics("https:example.com:443", "2026-12-02", "2026-12-08") == []
+    import logging
+    with caplog.at_level(logging.WARNING, logger="traffic.yandex"):
+        assert p.daily_metrics("https:example.com:443", "2026-12-02", "2026-12-08") == []
     assert p.query_stats("https:example.com:443", "2026-12-02", "2026-12-08") == []
     assert p.summary("https:example.com:443") is None
+    # one warning for the host this run, carrying the Yandex error code, no token text
+    warns = [r for r in caplog.records if r.name == "traffic.yandex" and r.levelname == "WARNING"]
+    assert len(warns) == 1 and "HOST_NOT_LOADED" in warns[0].getMessage()
+    assert "ya29" not in warns[0].getMessage() and "OAuth" not in warns[0].getMessage()
 
     def handler500(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, json={"error_message": "boom"})
@@ -114,3 +120,22 @@ def test_yandex_unloaded_host_404_is_empty_not_error(monkeypatch):
     with pytest.raises(ProviderError) as ei:
         p.daily_metrics("https:example.com:443", "2026-12-02", "2026-12-08")
     assert not ei.value.retryable and ei.value.status == 401
+
+
+def test_integrations_status_exposes_yandex_no_data_state(db):
+    """Integrations payload carries mappedCounts + yandexRows so the UI can say
+    'N hosts mapped, no data loaded yet by Yandex' instead of reading 0 as zero traffic."""
+    from app.traffic import models as m
+    from app.traffic.router import integrations_status
+
+    w = m.TrWebsite(domain="yx-note-example.com", display_name="yx-note-example.com", active=1, sync_enabled=1)
+    db.add(w)
+    db.commit()
+    db.add(m.TrWebsiteProviderMapping(website_id=w.id, provider="yandex", external_id="https:yx-note-example.com:443"))
+    db.commit()
+    payload = integrations_status(db)
+    assert payload["mappedCounts"]["yandex"] == 1
+    assert payload["yandexRows"] == 0
+    db.add(m.TrYandexDaily(website_id=w.id, date="2026-12-01", source="yandex", clicks=1, impressions=10, position=None))
+    db.commit()
+    assert integrations_status(db)["yandexRows"] == 1
