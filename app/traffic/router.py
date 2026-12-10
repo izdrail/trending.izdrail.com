@@ -41,7 +41,18 @@ def status(db: Session = Depends(get_db)):
 
 @router.get("/websites", response_model=List[s.WebsiteOut])
 def list_websites(db: Session = Depends(get_db)):
-    return db.query(m.TrWebsite).order_by(m.TrWebsite.domain).all()
+    sites = db.query(m.TrWebsite).order_by(m.TrWebsite.domain).all()
+    # The Websites table shows one "provider: external_id" line per mapping; without this the column was always empty.
+    rows = db.query(m.TrWebsiteProviderMapping).order_by(m.TrWebsiteProviderMapping.provider).all()
+    by_site: dict = {}
+    for r in rows:
+        by_site.setdefault(r.website_id, []).append(f"{r.provider}: {r.external_id}")
+    out = []
+    for w in sites:
+        d = s.WebsiteOut.model_validate(w)
+        d.mappings = " | ".join(by_site.get(w.id, [])) or None
+        out.append(d)
+    return out
 
 
 @router.post("/websites", response_model=s.WebsiteOut, status_code=201)
