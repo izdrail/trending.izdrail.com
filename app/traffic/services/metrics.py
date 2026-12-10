@@ -111,10 +111,20 @@ def _last_updated(db: Session, table: str, sites: List[int]) -> Optional[str]:
     return row["d"]
 
 
+def sparse_previous(c: Optional[float], p: Optional[float]) -> bool:
+    """True when the comparison baseline is near-empty history, so a percent delta would mislead
+    (e.g. +7812% vs 8 clicks on a freshly imported site). Counts only: ratios stay below the
+    current>=50 gate and are never flagged."""
+    if c is None or p is None or p <= 0:
+        return False
+    return c >= 50 and p <= max(10.0, c * 0.05)
+
+
 def _kpi(c: Optional[float], p: Optional[float], source: str, updated: Optional[str]) -> Dict[str, Any]:
     return {"current": c, "previous": p,
             "absChange": (c - p) if c is not None and p is not None else None,
             "pctChange": pct_change(c, p) if c is not None and p is not None else None,
+            "sparsePrevious": sparse_previous(c, p),
             "source": source, "lastUpdated": updated}
 
 

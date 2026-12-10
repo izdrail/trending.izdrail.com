@@ -11,6 +11,7 @@ const props = defineProps<{
   format?: 'number' | 'percent' | 'position';
   invertTrend?: boolean; // lower is better (e.g. average position)
   estimate?: boolean;
+  sparsePrevious?: boolean; // near-empty baseline: label the delta instead of a misleading % (reviewer note)
 }>();
 
 const fmt = (v: number | null): string => {
@@ -36,6 +37,9 @@ const good = computed(() => {
     <div class="mt-2 text-2xl font-black text-white">{{ fmt(current) }}</div>
     <div class="mt-1 flex items-center gap-2 text-xs">
       <span v-if="pctChange == null" class="text-white/40">no comparison data</span>
+      <span v-else-if="sparsePrevious" class="text-white/40" title="Previous period has little history, so a percent change would mislead">
+        vs {{ fmt(previous) }} · little history
+      </span>
       <template v-else>
         <span :class="good ? 'text-emerald-400' : 'text-rose-400'" class="font-bold">
           {{ pctChange > 0 ? '▲' : pctChange < 0 ? '▼' : '•' }} {{ Math.abs(pctChange).toFixed(1) }}%
