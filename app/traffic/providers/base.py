@@ -20,6 +20,14 @@ class ProviderError(Exception):
         self.status = status
 
 
+class NoMappingError(ProviderError):
+    """The website has no mapping for this provider: skip the job quietly (not a failure,
+    so Integrations and stale alerts stay green for sites a provider simply does not cover)."""
+
+    def __init__(self, message: str):
+        super().__init__(message, retryable=False)
+
+
 @dataclass
 class HealthResult:
     ok: bool

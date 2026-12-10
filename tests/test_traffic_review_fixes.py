@@ -50,3 +50,22 @@ def test_kpi_payload_carries_sparse_flag():
     assert k["sparsePrevious"] is True and k["pctChange"] is not None
     k = _kpi(633, 400, "gsc", "2026-12-08")
     assert k["sparsePrevious"] is False
+
+
+def test_unmapped_provider_job_is_skipped_not_failed(db):
+    """A website with no mapping for a provider must not turn Integrations/alerts red."""
+    from app.traffic import models as m
+    from app.traffic import sync as engine
+
+    w = m.TrWebsite(domain="nomap-example.com", display_name="nomap-example.com", active=1, sync_enabled=1)
+    db.add(w)
+    db.commit()
+    for provider in ("gsc", "ga4", "bing", "yandex", "cloudflare"):
+        job_id = engine.enqueue_sync(db, provider, w.id, "2026-12-01", "2026-12-01")
+        job = db.query(m.TrSyncJob).get(job_id)
+        engine.run_job(db, {}, job)
+        db.refresh(job)
+        assert job.status == "skipped", (provider, job.status, job.error)
+        assert job.error and "mapped" in job.error
+    conn = db.query(m.TrProviderConnection).all()
+    assert all(c.status != "error" for c in conn), [ (c.provider, c.status) for c in conn ]

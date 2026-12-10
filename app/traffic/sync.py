@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.logging import logger
 from app.core.redact import redact
 from app.traffic import models as m
-from app.traffic.providers.base import ProviderError, add_days, today
+from app.traffic.providers.base import NoMappingError, ProviderError, add_days, today
 from app.traffic.providers.bing import BING_MAX_LOOKBACK_DAYS  # noqa: F401 (documented clamp)
 from app.traffic.providers.yandex import yandex_effective_from
 from app.traffic.upsert import upsert_row
@@ -325,6 +325,13 @@ def run_job(db: Session, providers: Dict[str, Any], job: m.TrSyncJob) -> None:
         msg = redact(str(e))
         perr = e if isinstance(e, ProviderError) else ProviderError(msg, retryable=False)
         job = db.query(m.TrSyncJob).get(job_id)
+        if isinstance(perr, NoMappingError):
+            job.status = "skipped"
+            job.finished_at = datetime.utcnow()
+            job.error = msg
+            db.commit()
+            slog(db, job_id, provider, website_id, "info", f"sync skipped: {msg}")
+            return
         if perr.retryable and job.attempts < job.max_attempts:
             mins = backoff_minutes(job.attempts)
             job.status = "queued"
@@ -350,7 +357,7 @@ def run_job(db: Session, providers: Dict[str, Any], job: m.TrSyncJob) -> None:
 def _sync_gsc(db: Session, providers, website_id: int, from_d: str, to_d: str):
     prop = mapping_for(db, website_id, "gsc")
     if not prop:
-        raise ProviderError("no GSC property mapped", retryable=False)
+        raise NoMappingError("no GSC property mapped")
     source = "gsc"
     read = written = 0
 
@@ -378,7 +385,7 @@ def _sync_gsc(db: Session, providers, website_id: int, from_d: str, to_d: str):
 def _sync_ga4(db: Session, providers, website_id: int, from_d: str, to_d: str):
     prop = mapping_for(db, website_id, "ga4")
     if not prop:
-        raise ProviderError("no GA4 property mapped", retryable=False)
+        raise NoMappingError("no GA4 property mapped")
     source = "ga4"
     read = written = 0
 
@@ -427,7 +434,7 @@ def _sync_ga4(db: Session, providers, website_id: int, from_d: str, to_d: str):
 def _sync_bing(db: Session, providers, website_id: int, from_d: str, to_d: str):
     site_url = mapping_for(db, website_id, "bing")
     if not site_url:
-        raise ProviderError("no Bing site mapped", retryable=False)
+        raise NoMappingError("no Bing site mapped")
     source = "bing"
     read = written = 0
 
@@ -460,7 +467,7 @@ def _sync_bing(db: Session, providers, website_id: int, from_d: str, to_d: str):
 def _sync_yandex(db: Session, providers, website_id: int, from_d: str, to_d: str):
     host_id = mapping_for(db, website_id, "yandex")
     if not host_id:
-        raise ProviderError("no Yandex host mapped", retryable=False)
+        raise NoMappingError("no Yandex host mapped")
     source = "yandex"
     read = written = 0
     f = yandex_effective_from(from_d, to_d)
@@ -495,7 +502,7 @@ def _sync_yandex(db: Session, providers, website_id: int, from_d: str, to_d: str
 def _sync_cloudflare(db: Session, providers, website_id: int, from_d: str, to_d: str):
     zone_id = mapping_for(db, website_id, "cloudflare")
     if not zone_id:
-        raise ProviderError("no Cloudflare zone mapped", retryable=False)
+        raise NoMappingError("no Cloudflare zone mapped")
     source = "cloudflare"
 
     # The provider clamps the range to each dataset's retention and returns
