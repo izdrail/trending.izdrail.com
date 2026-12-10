@@ -147,9 +147,16 @@ class YandexWebmasterProvider:
 
     def daily_metrics(self, host_id: str, from_d: str, to_d: str) -> List[YandexDayRow]:
         uid = _user_id(self._client)
-        r = _get(self._client, f"/user/{uid}/hosts/{host_id}/search-queries/all/history",
-                 [("query_indicator", "TOTAL_SHOWS"), ("query_indicator", "TOTAL_CLICKS"),
-                  ("query_indicator", "AVG_SHOW_POSITION"), ("date_from", from_d), ("date_to", to_d)])
+        try:
+            r = _get(self._client, f"/user/{uid}/hosts/{host_id}/search-queries/all/history",
+                     [("query_indicator", "TOTAL_SHOWS"), ("query_indicator", "TOTAL_CLICKS"),
+                      ("query_indicator", "AVG_SHOW_POSITION"), ("date_from", from_d), ("date_to", to_d)])
+        except ProviderError as e:
+            # A registered host Yandex has not loaded yet answers 404 (HOST_NOT_LOADED):
+            # that is "no data", not a sync failure. Auth (401/403) and 5xx still raise.
+            if e.status == 404:
+                return []
+            raise
         ind = r.get("indicators") or {}
         by_date: Dict[str, YandexDayRow] = {}
 
@@ -173,11 +180,17 @@ class YandexWebmasterProvider:
         uid = _user_id(self._client)
         out: List[YandexQueryRow] = []
         for w in weekly_windows(from_d, to_d):
-            r = _get(self._client, f"/user/{uid}/hosts/{host_id}/search-queries/popular",
-                     [("order_by", "TOTAL_SHOWS"), ("query_indicator", "TOTAL_SHOWS"),
-                      ("query_indicator", "TOTAL_CLICKS"), ("query_indicator", "AVG_SHOW_POSITION"),
-                      ("query_indicator", "AVG_CLICK_POSITION"), ("date_from", w["from"]),
-                      ("date_to", w["to"]), ("limit", "500")])
+            try:
+                r = _get(self._client, f"/user/{uid}/hosts/{host_id}/search-queries/popular",
+                         [("order_by", "TOTAL_SHOWS"), ("query_indicator", "TOTAL_SHOWS"),
+                          ("query_indicator", "TOTAL_CLICKS"), ("query_indicator", "AVG_SHOW_POSITION"),
+                          ("query_indicator", "AVG_CLICK_POSITION"), ("date_from", w["from"]),
+                          ("date_to", w["to"]), ("limit", "500")])
+            except ProviderError as e:
+                # Same 404 HOST_NOT_LOADED contract as daily_metrics: no data, not a failure.
+                if e.status == 404:
+                    return []
+                raise
             for q in r.get("queries", []):
                 text = str(q.get("query_text") or "").strip()
                 if not text:

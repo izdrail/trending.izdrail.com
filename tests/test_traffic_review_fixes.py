@@ -69,3 +69,48 @@ def test_unmapped_provider_job_is_skipped_not_failed(db):
         assert job.error and "mapped" in job.error
     conn = db.query(m.TrProviderConnection).all()
     assert all(c.status != "error" for c in conn), [ (c.provider, c.status) for c in conn ]
+
+
+def _yx_client(handler):
+    import httpx
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_yandex_unloaded_host_404_is_empty_not_error(monkeypatch):
+    """A registered host Yandex has not loaded yet answers 404 HOST_NOT_LOADED:
+    that is 'no data' (empty result), never a failed sync job. Verified live against
+    the Ya.Webmaster API on 2026-12-10 (38/38 mapped host_ids on the account, all 404)."""
+    import httpx
+    import pytest
+    from app.traffic.providers import yandex as yandex_mod
+    from app.traffic.providers.base import ProviderError
+
+    monkeypatch.setenv("YANDEX_WEBMASTER_TOKEN", "t")
+    monkeypatch.setenv("YANDEX_WEBMASTER_USER_ID", "1")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"host_id": None, "error_code": "HOST_NOT_LOADED",
+                                         "error_message": "Host not loaded in Ya.Webmaster yet"})
+
+    p = yandex_mod.YandexWebmasterProvider(client=_yx_client(handler))
+    assert p.daily_metrics("https:example.com:443", "2026-12-02", "2026-12-08") == []
+    assert p.query_stats("https:example.com:443", "2026-12-02", "2026-12-08") == []
+    assert p.summary("https:example.com:443") is None
+
+    def handler500(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={"error_message": "boom"})
+
+    p = yandex_mod.YandexWebmasterProvider(client=_yx_client(handler500))
+    with pytest.raises(ProviderError) as ei:
+        p.daily_metrics("https:example.com:443", "2026-12-02", "2026-12-08")
+    assert ei.value.retryable  # 5xx stays an error
+    with pytest.raises(ProviderError):
+        p.query_stats("https:example.com:443", "2026-12-02", "2026-12-08")
+
+    def handler401(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"error_message": "bad token"})
+
+    p = yandex_mod.YandexWebmasterProvider(client=_yx_client(handler401))
+    with pytest.raises(ProviderError) as ei:
+        p.daily_metrics("https:example.com:443", "2026-12-02", "2026-12-08")
+    assert not ei.value.retryable and ei.value.status == 401
