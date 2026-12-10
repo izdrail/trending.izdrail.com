@@ -72,6 +72,8 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
     from app.api.routers import ai as ai_router  # lane E
     app.include_router(ai_router.router)
     app.include_router(trading_router.router)
+    from app.api.routers import market as market_router
+    app.include_router(market_router.router)
     from app.traffic.router import router as traffic_router
     app.include_router(traffic_router)
     from app.api.routers import instagram as instagram_router

@@ -12,3 +12,6 @@ curl ... /api/v2/trading/mentions/history?symbol=NVDA
 curl -X POST ... /api/v2/trading/ai                      # starts the text-only AI desk; GET same path for the result
 python -m app.trading.import_history /path/to/market-history.sqlite   # idempotent import of wsb-trader history
 ```
+
+### fdnpy enrichment (financialdata.net)
+Env: `FDN_API_KEY`, `FDN_TIER` (`standard` default, or `premium`). Routes under `/api/v2/market/*` (status, fundamentals, earnings, activity, radar), read-only context for the Trading page. Standard = fundamentals card; Premium adds the earnings strip and the insider/institutional column. Without a key the UI shows a "not connected" state. Alpaca stays the source for prices and orders; nothing here feeds the paper-order path.

@@ -36,6 +36,30 @@ const loadChatter = () => {
 };
 const badge = (s: any) => (s?.count ? `${s.label} ${s.avg > 0 ? '+' : ''}${s.avg}` : 'no data');
 const badgeCls = (l: string) => (l === 'positive' ? 'text-emerald-300' : l === 'negative' ? 'text-rose-300' : 'text-white/60');
+// fdnpy enrichment (financialdata.net): context only, never feeds the paper-order button.
+const M = '/api/v2/market';
+const fund = ref<any>(null);
+const earn = ref<any>(null);
+const insider = ref<any>(null);
+const insiderMap = computed<Record<string, any>>(() => Object.fromEntries((insider.value?.items ?? []).map((i: any) => [i.symbol, i])));
+const fmt = (v: any, d = 2) => (typeof v === 'number' ? v.toLocaleString(undefined, { maximumFractionDigits: d }) : '-');
+const big = (v: any) => (typeof v === 'number' ? Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(v) : '-');
+const FUND_ROWS: [string, string, (v: any) => string][] = [
+  ['price_to_earnings_ratio', 'P/E', (v) => fmt(v, 1)], ['forward_price_to_earnings_ratio', 'Fwd P/E', (v) => fmt(v, 1)],
+  ['earnings_per_share', 'EPS', (v) => fmt(v)], ['price_to_book_ratio', 'P/B', (v) => fmt(v, 1)],
+  ['dividend_yield', 'Div yield', (v) => (typeof v === 'number' ? `${(v * 100).toFixed(2)}%` : '-')],
+  ['debt_to_equity_ratio', 'Debt/equity', (v) => fmt(v)], ['return_on_equity', 'ROE', (v) => (typeof v === 'number' ? `${(v * 100).toFixed(1)}%` : '-')],
+  ['free_cash_flow', 'Free cash flow', big], ['ebitda', 'EBITDA', big], ['one_year_beta', 'Beta (1y)', (v) => fmt(v)],
+];
+const loadFund = async () => {
+  fund.value = null;
+  try { fund.value = await api.get(`${M}/fundamentals?symbol=${encodeURIComponent(symbol.value)}`); delete errors.value.fund; }
+  catch (e: any) { errors.value.fund = e.message; }
+};
+const loadMarketWide = async () => {
+  try { earn.value = await api.get(`${M}/earnings?days=7`); delete errors.value.earn; } catch (e: any) { errors.value.earn = e.message; }
+  try { insider.value = await api.get(`${M}/radar`); delete errors.value.insider; } catch (e: any) { errors.value.insider = e.message; }
+};
 let poll: number | undefined;
 
 async function load<T>(key: string, path: string, set: (v: T) => void) {
@@ -67,11 +91,12 @@ onMounted(async () => {
     load('ai', 'ai', (v) => (ai.value = v)),
     load<any>('recommendation', 'recommendation', (v) => { rec.value = v.recommendation; recNote.value = v.reason ?? ''; }),
     load<any>('watchlist', 'watchlist', (v) => (watchlist.value = v.symbols)),
-    loadBars(), loadEquity(), loadHistory(), loadChatter(),
+    loadBars(), loadEquity(), loadHistory(), loadChatter(), loadFund(), loadMarketWide(),
   ]);
 });
 watch([symbol, range], () => { loadBars(); loadEquity(); loadHistory(); });
 watch(symbol, loadChatter);
+watch(symbol, loadFund);
 onBeforeUnmount(() => window.clearTimeout(poll));
 
 async function placePaperOrder() {
@@ -220,6 +245,30 @@ const radar = computed(() => {
       <div class="glass-card !p-4"><div class="text-xs text-white/40">Status</div><div class="text-xl font-black">{{ account?.status ?? '-' }}</div></div>
     </div>
 
+    <SectionCard title="Earnings this week" subtitle="Watchlist companies reporting in the next 7 days. financialdata.net, US Eastern. Context only.">
+      <p v-if="errors.earn" class="text-xs text-amber-300" role="alert">{{ errors.earn }}</p>
+      <p v-else-if="earn && !earn.available" class="text-sm text-white/40">{{ earn.reason === 'premium_required' ? 'Needs the fdnpy Premium plan.' : 'fdnpy is not connected yet.' }}</p>
+      <p v-else-if="!earn?.items?.length" class="text-sm text-white/40">No watchlist earnings in the next 7 days.</p>
+      <div v-else class="flex gap-2 overflow-x-auto pb-1" aria-label="Earnings calendar strip">
+        <button v-for="e in earn.items" :key="e.symbol + e.reportDate" class="shrink-0 rounded-lg bg-white/5 px-3 py-2 text-left" @click="symbol = e.symbol">
+          <div class="text-xs text-white/40">{{ e.reportDate }}</div><div class="font-black">{{ e.symbol }}</div>
+          <div class="text-[11px] text-white/50">EPS est. {{ fmt(e.epsForecast) }}</div></button>
+      </div>
+    </SectionCard>
+
+    <SectionCard :title="`${symbol} fundamentals`" subtitle="financialdata.net, latest fiscal year. Context only: Alpaca stays the source for prices and orders.">
+      <p v-if="errors.fund" class="text-xs text-amber-300" role="alert">{{ errors.fund }}</p>
+      <p v-else-if="fund && !fund.available" class="text-sm text-white/40">{{ fund.reason === 'no_key' ? 'fdnpy is not connected yet. Add FDN_API_KEY to turn this on.' : fund.message }}</p>
+      <p v-else-if="!fund" class="text-sm text-white/40">Loading...</p>
+      <p v-else-if="fund.empty" class="text-sm text-white/40">No fundamentals for {{ symbol }}.</p>
+      <template v-else>
+        <p class="text-sm mb-2">{{ fund.name }} <span class="text-white/40">{{ fund.industry }} / {{ fund.exchange }} / market cap {{ big(fund.marketCap) }} / FY{{ fund.fiscalYear }} ({{ fund.periodEnd }})</span></p>
+        <dl class="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div v-for="r in FUND_ROWS" :key="r[0]" class="glass-card !p-3"><dt class="text-xs text-white/40">{{ r[1] }}</dt><dd class="font-black">{{ r[2](fund.metrics?.[r[0]]) }}</dd></div>
+        </dl>
+      </template>
+    </SectionCard>
+
     <div class="grid lg:grid-cols-2 gap-5">
       <SectionCard :title="`${symbol} candles`" subtitle="Alpaca IEX bars, delayed. Daily bars can be stale.">
         <Chart :option="candle" :empty="!bars?.bars?.length" height="340px" aria-label="Candlestick chart" />
@@ -239,13 +288,17 @@ const radar = computed(() => {
         <Chart :option="radar" :empty="!signals.length" height="300px" aria-label="Signal radar" />
         <ul class="text-sm mt-2 space-y-1">
           <li v-for="s in signals" :key="s.ticker"><button class="font-bold underline-offset-2 hover:underline" @click="symbol = s.ticker">{{ s.ticker }}</button>
-            <span class="text-white/50">&nbsp;{{ s.strength }} attention, {{ s.mentions }} mentions (x{{ s.ratio }})</span></li>
+            <span class="text-white/50">&nbsp;{{ s.strength }} attention, {{ s.mentions }} mentions (x{{ s.ratio }})</span>
+            <span v-if="insiderMap[s.ticker]?.bias" class="ml-2 text-xs rounded-full px-2 py-0.5"
+              :class="insiderMap[s.ticker].bias === 'buying' ? 'bg-emerald-500/15 text-emerald-300' : insiderMap[s.ticker].bias === 'selling' ? 'bg-rose-500/15 text-rose-300' : 'bg-white/10 text-white/50'"
+              :title="`Insider open-market net, last 90 days: ${big(insiderMap[s.ticker].netValue)} USD`">insiders {{ insiderMap[s.ticker].bias }}</span></li>
         </ul>
       </SectionCard>
       <SectionCard title="Attention leaderboard" subtitle="Combined tracked forums">
-        <table class="w-full"><thead><tr><th class="th">Ticker</th><th class="th">Mentions</th><th class="th">24h ago</th></tr></thead>
+        <table class="w-full"><thead><tr><th class="th">Ticker</th><th class="th">Mentions</th><th class="th">24h ago</th><th v-if="insider?.available" class="th" title="Open-market insider buys minus sells, 90 days (fdnpy Premium)">Insiders 90d</th></tr></thead>
           <tbody><tr v-for="m in mentions" :key="m.ticker"><td class="td font-bold"><button @click="symbol = m.ticker">{{ m.ticker }}</button></td>
-            <td class="td">{{ m.mentions }}</td><td class="td text-white/50">{{ m.mentions24hAgo }}</td></tr></tbody></table>
+            <td class="td">{{ m.mentions }}</td><td class="td text-white/50">{{ m.mentions24hAgo }}</td>
+            <td v-if="insider?.available" class="td text-xs">{{ insiderMap[m.ticker]?.error ? 'n/a' : insiderMap[m.ticker] ? `${insiderMap[m.ticker].bias} ${big(insiderMap[m.ticker].netValue)}` : '-' }}</td></tr></tbody></table>
       </SectionCard>
     </div>
 
