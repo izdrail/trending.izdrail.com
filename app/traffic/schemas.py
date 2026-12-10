@@ -32,6 +32,7 @@ class WebsiteOut(BaseModel):
     sync_enabled: bool
     last_synced_at: Optional[datetime] = None
     created_at: datetime
+    mappings: Optional[str] = None  # "gsc: <id> | ga4: <id>" for the Websites table; None when unmapped
 
     class Config:
         from_attributes = True
