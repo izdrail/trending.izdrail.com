@@ -4,36 +4,45 @@ Shorts app; everything here is an orchestration proxy plus the local linkage tab
 Session auth applies (outer gate), so generated videos stay private."""
 from __future__ import annotations
 
+from datetime import date
+import os
 import re
-from typing import List, Optional
+from time import monotonic
+from typing import Annotated, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import StreamingResponse
-from starlette.background import BackgroundTask
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from sqlalchemy.orm import Session
 
 from app.core import auth
 from app.db.session import get_db
 from app.shorts import service as svc
-from app.shorts.client import MAX_MEDIA_BYTES, ShortsChatHistoryMissing, ShortsClient, ShortsError, enabled, get_client
+from app.shorts.admission import category
+from app.shorts.client import (MAX_MEDIA_BYTES, ShortsChatHistoryMissing, ShortsClient, ShortsError,
+                               availability_payload, enabled, get_client)
+from app.shorts.token import requested
 from app.shorts.news_source import SUMMARY_LIMIT, URL_LIMIT
 
 PRIVATE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 
-def _gate(request: Request) -> None:
-    """Fail closed on every Shorts route, independent of the outer middleware:
-    the feature must be explicitly enabled AND the caller must hold a valid session."""
-    if not enabled():
-        from fastapi import HTTPException
-        raise HTTPException(503, "Shorts Studio is disabled or its credential is unavailable")
+def _session(request: Request) -> None:
     if not auth.valid_token(request.cookies.get(auth.COOKIE)):
-        from fastapi import HTTPException
         raise HTTPException(401, "login required")
 
 
+def _gate(request: Request) -> None:
+    """Fail closed on every Shorts route, independent of the outer middleware:
+    the feature must be explicitly enabled AND the caller must hold a valid session."""
+    _session(request)
+    if not enabled():
+        raise HTTPException(503, "Shorts Studio is disabled or its credential is unavailable")
+    request.app.state.shorts_admission.check(category(request.url.path, request.method))
+
+
 router = APIRouter(prefix="/api/v2/shorts", tags=["shorts"], dependencies=[Depends(_gate)])
+availability_router = APIRouter(prefix="/api/v2/shorts", tags=["shorts"], dependencies=[Depends(_session)])
 
 
 def shorts_client() -> ShortsClient:
@@ -48,7 +57,7 @@ class NewsSourceReview(BaseModel):
 
 
 class FromNews(BaseModel):
-    article_id: int
+    article_id: Annotated[StrictInt, Field(gt=0)]
     source_review: NewsSourceReview | None = None
     source_revision: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
     auto_render: bool = False
@@ -60,7 +69,7 @@ class FromNews(BaseModel):
 
 
 class BatchFromNews(BaseModel):
-    article_ids: List[int] = Field(min_length=1, max_length=20)
+    article_ids: List[StrictInt] = Field(min_length=1, max_length=20)
     auto_render: bool = False
     voice: str = Field("", max_length=120)
     captions: bool = True
@@ -105,6 +114,17 @@ class VisualReview(BaseModel):
     decision: str = Field(pattern="^(approved|subject_mismatch|suspect_lettering)$")
 
 
+class LegacyIllustration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    draft_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    scene_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")
+
+
+class DraftApproval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    draft_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class RenderRequest(BaseModel):
     draft_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
     quality: str = Field("standard", pattern="^(draft|standard|high)$")
@@ -116,15 +136,41 @@ def _err(exc: svc.ShortsServiceError):
 
 
 @router.get("")
-def list_projects(db: Session = Depends(get_db), client: ShortsClient = Depends(shorts_client)):
-    rows = svc.list_rows(db, client if client.configured() else None)
-    return {"projects": [svc.to_dict(r) for r in rows], "configured": client.configured()}
-
-
-@router.get("/capabilities")
-def capabilities(response: Response, client: ShortsClient = Depends(shorts_client)):
+def list_projects(response: Response, status: Literal["creating", "queued", "preparing", "ready", "rendering",
+                  "done", "failed", "removed", "cancelled", "awaiting_review", "ready_to_render", "completed",
+                  "cancelled_or_removed"] | None = None, article_id: int | None = Query(None, gt=0),
+                  q: str | None = Query(None, max_length=150), created_from: date | None = None,
+                  created_to: date | None = None, generated_from: date | None = None, generated_to: date | None = None,
+                  page: int = Query(1, ge=1, le=10000), page_size: int = Query(30, ge=1, le=100),
+                  db: Session = Depends(get_db)):
     response.headers.update(PRIVATE)
-    return {"configured": client.configured()}
+    try:
+        result = svc.list_rows(db, status=status, article_id=article_id, q=q, created_from=created_from,
+                               created_to=created_to, generated_from=generated_from, generated_to=generated_to,
+                               page=page, page_size=page_size)
+    except svc.ShortsServiceError as exc:
+        raise _err(exc)
+    # One capability probe, never a per-project status read. Existing clients still consume configured.
+    info = _availability()
+    return {**result, "configured": info["configured"], "availability": info}
+
+
+@availability_router.get("/capabilities")
+def capabilities(request: Request, response: Response):
+    response.headers.update(PRIVATE)
+    request.app.state.shorts_admission.check("poll")
+    return _availability()
+
+
+def _availability():
+    if not requested(os.environ):
+        return availability_payload("disabled")
+    if not enabled():
+        return availability_payload("unavailable")
+    try:
+        return get_client().availability()
+    except ShortsError:
+        return availability_payload("unavailable")
 
 
 @router.get("/from-news/{article_id}/existing")
@@ -145,23 +191,47 @@ def create_from_news(body: FromNews, db: Session = Depends(get_db), client: Shor
                                       visual_source=body.visual_source, source_review=review,
                                       source_revision=body.source_revision)
     except svc.ShortsServiceError as exc:
-        raise _err(exc)
-    return {"project": svc.to_dict(row)}
+        return JSONResponse(status_code=exc.status_code,
+                            content={"detail": str(exc), "outcome": {"article_id": body.article_id,
+                                     **svc.creation_outcome(error=exc)}}, headers=PRIVATE)
+    outcome = svc.creation_outcome(row)
+    payload = {"project": svc.to_dict(row), "outcome": {"article_id": body.article_id, **outcome}}
+    if outcome["state"] != "confirmed_linked":
+        return JSONResponse(status_code=410 if row.status == "removed" else 202, content=payload, headers=PRIVATE)
+    return payload
 
 
 @router.post("/from-news/batch", status_code=201)
-def create_batch(body: BatchFromNews, db: Session = Depends(get_db), client: ShortsClient = Depends(shorts_client)):
-    created, skipped = [], []
+def create_batch(body: BatchFromNews, request: Request, db: Session = Depends(get_db),
+                 client: ShortsClient = Depends(shorts_client)):
+    if len(body.article_ids) > 1:
+        request.app.state.shorts_admission.check("create", units=len(body.article_ids) - 1)
+    created, skipped, results = [], [], []
+    summary = dict.fromkeys(("confirmed_linked", "pending_receipt", "duplicate", "source_review_required",
+                            "definitively_rejected", "unknown_outcome"), 0)
+    deadline = monotonic() + 18
+    seen = set()
     for aid in body.article_ids:
         try:
+            if aid in seen:
+                raise svc.ShortsServiceError("This article appears more than once in the batch", 409, outcome="duplicate")
+            seen.add(aid)
+            if monotonic() >= deadline:
+                raise svc.ShortsServiceError("Not submitted before the batch time limit. You can select this article again.", 429)
             row = svc.create_from_article(db, aid, client, auto_render=body.auto_render,
                                           voice=body.voice, captions=body.captions,
                                           duration_s=body.duration_s, visual_source=body.visual_source)
-            created.append(svc.to_dict(row))
+            outcome = svc.creation_outcome(row)
+            if outcome["state"] == "confirmed_linked":
+                created.append(svc.to_dict(row))
         except svc.ShortsServiceError as exc:
-            skipped.append({"article_id": aid, "reason": str(exc),
-                            "needs_source_review": isinstance(exc, svc.SourceReviewRequired)})
-    return {"created": created, "skipped": skipped}
+            outcome = svc.creation_outcome(error=exc)
+        results.append({"article_id": aid, **outcome})
+        summary[outcome["state"]] += 1
+        if outcome["state"] != "confirmed_linked":
+            skipped.append({"article_id": aid, "reason": outcome["reason"],
+                            "needs_source_review": outcome["state"] == "source_review_required"})
+    return {"results": results, "summary": summary, "created": created, "skipped": skipped}
 
 
 @router.post("", status_code=201)
@@ -169,8 +239,13 @@ def create_manual(body: ManualShort, db: Session = Depends(get_db), client: Shor
     try:
         row = svc.create_manual(db, body.text, client, body.mode)
     except svc.ShortsServiceError as exc:
-        raise _err(exc)
-    return {"project": svc.to_dict(row)}
+        return JSONResponse(status_code=exc.status_code,
+                            content={"detail": str(exc), "outcome": svc.creation_outcome(error=exc)}, headers=PRIVATE)
+    outcome = svc.creation_outcome(row)
+    payload = {"project": svc.to_dict(row), "outcome": outcome}
+    if outcome["state"] != "confirmed_linked":
+        return JSONResponse(status_code=410 if row.status == "removed" else 202, content=payload, headers=PRIVATE)
+    return payload
 
 
 @router.get("/{project_id}")
@@ -179,17 +254,9 @@ def project_detail(project_id: int, db: Session = Depends(get_db), client: Short
         row = svc.get_row(db, project_id)
     except svc.ShortsServiceError as exc:
         raise _err(exc)
-    remote = {}
-    try:
-        if row.remote_project_id and row.status != "removed":
-            remote = client.state(row.remote_project_id)
-            svc.sync_row(db, row, client, remote=remote)
-    except ShortsError as exc:
-        if exc.status_code == 410:
-            svc.mark_removed(db, row)
-        # A nonterminal remote error still returns the local mirror.
-    if row.status == "removed":
-        remote = {}  # a late remote success cannot revive old links or draft content
+    if row.status == "creating" and not row.remote_project_id and row.creation_key:
+        row = svc.reconcile_creation(db, row, client)  # receipt read only; never replays a POST
+    row, remote, peer_state = svc.observe_project(db, row, client)
     reviews = remote.get("illustration_reviews", {})
     if isinstance(reviews, dict):
         for sid, item in reviews.items():
@@ -211,13 +278,17 @@ def project_detail(project_id: int, db: Session = Depends(get_db), client: Short
     links = {}
     if isinstance(version, str) and re.fullmatch(r"[0-9a-f]{12}", version):
         links = {name: f"/api/v2/shorts/{row.id}/{name}?version={version}"
-                 for name in ("video", "thumbnail", "export")}
+                 for name in ("video", "thumbnail", "export", "mp4")}
         outputs = remote.get("outputs")
         if isinstance(outputs, dict):
+            if outputs.get("export.zip") is False:
+                links.pop("export", None)
+            if outputs.get("thumbnail.jpg") is False:
+                links.pop("thumbnail", None)
             links.update({kind: f"/api/v2/shorts/{row.id}/render-files/{kind}?version={version}"
                           for kind, name in {"captions": "captions.srt", "metadata": "metadata.json", "report": "report.md"}.items()
                           if outputs.get(name) is True})
-    return {"project": svc.to_dict(row), "remote": remote, "links": links}
+    return {"project": svc.to_dict(row), "remote": remote, "links": links, "peer_state": peer_state}
 
 
 @router.get("/{project_id}/chat")
@@ -299,7 +370,7 @@ def history(project_id: int, db: Session = Depends(get_db), client: ShortsClient
             version = entry.get("output_version")
             links = {}
             if isinstance(version, str) and re.fullmatch(r"[0-9a-f]{12}", version):
-                links = {name: f"/api/v2/shorts/{row.id}/{name}?version={version}" for name in ("video", "export")}
+                links = {name: f"/api/v2/shorts/{row.id}/{name}?version={version}" for name in ("video", "export", "mp4")}
             safe_history.append({**{key: entry.get(key) for key in ("id", "kind", "status", "stage", "attempts", "created_at")},
                                  "links": links})
         return {"history": safe_history}
@@ -335,7 +406,8 @@ def edit_draft(project_id: int, body: DraftEdit, db: Session = Depends(get_db),
         svc.require_not_removed(row)
         if not row.remote_project_id:
             raise svc.ShortsServiceError("Wait for the original project to be linked", 409)
-        client.draft_controls(row.remote_project_id, body.model_dump(exclude_none=True))
+        client.draft_controls(row.remote_project_id, body.model_dump(exclude_none=True),
+                              require_capacity=body.kind == "visual" and (row.article_id is not None or bool(row.source_url)))
         svc.require_not_removed(svc.sync_row(db, row, client))
     except ShortsError as exc:
         if exc.status_code == 410:
@@ -344,6 +416,38 @@ def edit_draft(project_id: int, body: DraftEdit, db: Session = Depends(get_db),
     except svc.ShortsServiceError as exc:
         raise _err(exc)
     return {"project": svc.to_dict(row)}
+
+
+@router.post("/{project_id}/legacy-illustration", status_code=202)
+def legacy_illustration(project_id: int, body: LegacyIllustration, db: Session = Depends(get_db),
+                        client: ShortsClient = Depends(shorts_client)):
+    try:
+        row = svc.get_row(db, project_id)
+        pid = svc.require_link(row)
+        if row.article_id is None and not row.source_url:
+            raise svc.ShortsServiceError("Use draft controls for a manual Shorts project", 409)
+        client.legacy_illustration(pid, body.model_dump())
+        row = svc.sync_row(db, row, client)
+        svc.require_not_removed(row)
+        return {"project": svc.to_dict(row)}
+    except ShortsError as exc:
+        if exc.status_code == 410:
+            svc.mark_removed(db, row)
+        raise _err(svc.ShortsServiceError(str(exc), exc.status_code or 502))
+    except svc.ShortsServiceError as exc:
+        raise _err(exc)
+
+
+@router.post("/{project_id}/approval")
+def approve_draft(project_id: int, body: DraftApproval, response: Response, db: Session = Depends(get_db),
+                  client: ShortsClient = Depends(shorts_client)):
+    response.headers.update(PRIVATE)
+    try:
+        row = svc.get_row(db, project_id)
+        # The router gate already authenticated this configured single administrator.
+        return svc.approve_draft(db, row, client, body.draft_revision, auth.username())
+    except svc.ShortsServiceError as exc:
+        raise _err(exc)
 
 
 @router.post("/{project_id}/render")
@@ -377,6 +481,18 @@ def cancel_project(project_id: int, db: Session = Depends(get_db), client: Short
     return {"project": svc.to_dict(row)}
 
 
+class _MediaStream(StreamingResponse):
+    def __init__(self, *args, close, **kwargs):
+        self._close_upstream = close
+        super().__init__(*args, **kwargs)
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._close_upstream()
+
+
 def _proxy(resp, media_type: str, filename: Optional[str] = None):
     """Send a bounded upstream stream to the authenticated browser, without buffering the video."""
     headers = dict(PRIVATE)
@@ -405,8 +521,8 @@ def _proxy(resp, media_type: str, filename: Optional[str] = None):
         finally:
             resp.close()
 
-    return StreamingResponse(blocks(), status_code=resp.status_code, media_type=media_type, headers=headers,
-                             background=BackgroundTask(resp.close))
+    return _MediaStream(blocks(), status_code=resp.status_code, media_type=media_type, headers=headers,
+                        close=resp.close)
 
 
 OutputVersion = Query(..., pattern=r"^[0-9a-f]{12}$")
@@ -423,6 +539,18 @@ def video(project_id: int, request: Request, version: str = OutputVersion, db: S
     except (ShortsError, svc.ShortsServiceError) as exc:
         raise _err(exc if isinstance(exc, svc.ShortsServiceError) else svc.ShortsServiceError(str(exc), exc.status_code or 502))
     return _proxy(resp, "video/mp4")
+
+@router.get("/{project_id}/mp4")
+def download_mp4(project_id: int, request: Request, version: str = OutputVersion,
+                 db: Session = Depends(get_db), client: ShortsClient = Depends(shorts_client)):
+    try:
+        row = svc.get_row(db, project_id)
+        svc.require_not_removed(row)
+        media = client.video(row.remote_project_id, request.headers.get("range", ""), version=version)
+        return _proxy(media, "video/mp4", filename=f"short-{row.id}-{version}.mp4")
+    except (ShortsError, svc.ShortsServiceError) as exc:
+        raise _err(exc if isinstance(exc, svc.ShortsServiceError) else svc.ShortsServiceError(str(exc), exc.status_code or 502))
+
 
 @router.get("/{project_id}/thumbnail")
 def thumbnail(project_id: int, version: str = OutputVersion, db: Session = Depends(get_db), client: ShortsClient = Depends(shorts_client)):

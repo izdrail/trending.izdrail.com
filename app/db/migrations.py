@@ -78,6 +78,22 @@ def _v10_shorts_creation_receipts(engine: Engine) -> None:
             conn.execute(text("ALTER TABLE shorts_projects ADD COLUMN creation_request JSON"))
 
 
+def _v11_shorts_mirror_projection(engine: Engine) -> None:
+    columns = {c["name"] for c in inspect(engine).get_columns("shorts_projects")}
+    with engine.begin() as conn:
+        duplicates = conn.execute(text("SELECT 1 FROM shorts_projects WHERE creation_key IS NOT NULL "
+                                       "GROUP BY creation_key HAVING count(*) > 1 LIMIT 1")).first()
+        if duplicates:
+            raise RuntimeError("Duplicate Shorts operation keys: resolve before applying v11")
+        for name, data_type in (("mirror_checked_at", "DATETIME"), ("mirror_sequence", "INTEGER"),
+                                ("readiness", "VARCHAR(20)"), ("output_version", "VARCHAR(12)"),
+                                ("thumbnail_ready", "INTEGER"), ("generated_at", "DATETIME")):
+            if name not in columns:
+                conn.execute(text(f"ALTER TABLE shorts_projects ADD COLUMN {name} {data_type}"))
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_shorts_creation_key ON shorts_projects(creation_key) "
+                          "WHERE creation_key IS NOT NULL"))
+
+
 MIGRATIONS: List[Tuple[int, Callable[[Engine], None]]] = [
     (1, _v1_initial),
     (2, _v2_instagram),
@@ -89,6 +105,7 @@ MIGRATIONS: List[Tuple[int, Callable[[Engine], None]]] = [
     (8, _v8_traffic),
     (9, _v9_shorts_studio),
     (10, _v10_shorts_creation_receipts),
+    (11, _v11_shorts_mirror_projection),
 ]
 
 

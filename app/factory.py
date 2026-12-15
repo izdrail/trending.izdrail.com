@@ -60,6 +60,9 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
     Path("static").mkdir(exist_ok=True)
     app.mount("/static", StaticFiles(directory="static"), name="static")
     register_middleware(app)
+    from app.shorts.admission import Admission, ShortsBodyLimit
+    app.state.shorts_admission = Admission()
+    app.add_middleware(ShortsBodyLimit)
     from app.core import auth
     auth.register(app)  # outermost gate: session required for every data route
 
@@ -83,7 +86,8 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
     app.include_router(traffic_router)
     from app.api.routers import instagram as instagram_router
     app.include_router(instagram_router.router)
-    from app.shorts.router import router as shorts_router
+    from app.shorts.router import availability_router, router as shorts_router
+    app.include_router(availability_router)
     app.include_router(shorts_router)
     from app import spa
     spa.register(app)  # last: catch-all must not shadow API routes
