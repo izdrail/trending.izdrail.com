@@ -11,6 +11,7 @@ from app.core.categories import CATEGORIES
 from app.db.session import get_db
 from app.services import news as svc
 from app.services import news_live
+from app.shorts.news_source import review_needed, story_revision
 
 router = APIRouter(prefix="/api/v2", tags=["news"])
 RANGE = Query("7d", pattern="^(24h|7d|30d|90d|12m)$")
@@ -110,3 +111,16 @@ def news_categories(db: Session = Depends(get_db)):
     counts = dict(db.query(ArticleRow.category, func.count(ArticleRow.id)).filter(ArticleRow.category.isnot(None))
                   .group_by(ArticleRow.category).all())
     return svc.envelope(db, [{"slug": s, "label": l, "articles": counts.get(s, 0)} for s, l in CATEGORIES.items()])
+
+
+@router.get("/news/articles/{article_id}")
+def article_detail(article_id: int, db: Session = Depends(get_db)):
+    from app.db.models import ArticleRow
+    article = db.get(ArticleRow, article_id)
+    if article is None:
+        raise HTTPException(status_code=404, detail="Article not found")
+    return {"article": {"id": article.id, "title": article.title, "summary": article.summary,
+                        "source": article.source, "provider": article.provider, "category": article.category,
+                        "url": article.url, "published_at": article.published_at.isoformat() + "Z" if article.published_at else None,
+                        "shorts_source_review": review_needed(article.summary, article.url),
+                        "shorts_source_revision": story_revision(article)}}

@@ -105,3 +105,16 @@ def test_validation_and_get_live_flag(client):
 def test_keyword_is_normalised_and_capped():
     assert news_live.clean_keyword("  storm   surge \n") == "storm surge"
     assert len(news_live.clean_keyword("a" * 500)) == news_live.MAX_KEYWORD_LEN
+
+
+
+def test_news_detail_returns_stored_summary_and_404(client, db):
+    row = ArticleRow(url="https://news.example/space", provider="gdelt", title="First telescope images",
+                     source="NASA", summary="Stored summary", category="science")
+    db.add(row)
+    db.commit()
+    response = client.get(f"/api/v2/news/articles/{row.id}")
+    assert response.status_code == 200
+    assert response.json()["article"]["summary"] == "Stored summary"
+    assert response.json()["article"]["category"] == "science"
+    assert client.get(f"/api/v2/news/articles/{row.id + 999}").status_code == 404

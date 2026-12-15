@@ -1,0 +1,292 @@
+"""Server-to-server client for the Shorts Studio app (shorts.izdrail.com).
+
+The Shorts app stays the single generation engine (LLM scripts, scene planning, TTS, images,
+captions, HyperFrames render). Trending orchestrates it over its scoped integration API; no
+pipeline code is duplicated here.
+
+The production client is pinned to the official HTTPS Shorts origin, with no ambient proxy inheritance, no redirect following, generic error
+messages (upstream detail is never forwarded), fixed expected content types for media, and the
+feature is off unless SHORTS_STUDIO_ENABLED=true and exactly one token source resolves.
+
+Env: SHORTS_API_URL (default https://shorts.izdrail.com), SHORTS_API_TOKEN or SHORTS_API_TOKEN_FILE, SHORTS_STUDIO_ENABLED,
+SHORTS_SYNC_ENABLED (default true).
+"""
+from __future__ import annotations
+
+import os
+import re
+from uuid import UUID
+from urllib.parse import urlsplit
+from typing import Optional
+
+import httpx
+
+from app.shorts.token import requested, resolve_token
+
+DEFAULT_URL = "https://shorts.izdrail.com"
+MAX_MEDIA_BYTES = 256 * 1024 * 1024
+MEDIA_TYPES = {"video": "video/mp4", "thumbnail": "image/jpeg", "illustration": "image/jpeg", "export": "application/zip", "captions": "text/plain",
+               "metadata": "application/json", "report": "text/markdown"}
+
+
+class ShortsError(Exception):
+    def __init__(self, message: str, status_code: Optional[int] = None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class ShortsProtocolError(ShortsError):
+    pass
+
+
+class ShortsChatHistoryMissing(ShortsError):
+    """Exact FastAPI route-missing response, not a project lookup or transport error."""
+
+
+def enabled(env: Optional[dict] = None) -> bool:
+    e = env if env is not None else os.environ
+    return requested(e) and bool(resolve_token(e))
+
+
+class ShortsClient:
+    def __init__(self, base_url: Optional[str] = None, token: Optional[str] = None,
+                 timeout: float = 30.0, transport: Optional[httpx.BaseTransport] = None,
+                 env: Optional[dict] = None):
+        e = env if env is not None else os.environ
+        self.base_url = (base_url if base_url is not None
+                         else e.get("SHORTS_API_URL", DEFAULT_URL)).rstrip("/")
+        self.token = token if token is not None else resolve_token(e)
+        injected_test = transport is not None and base_url is not None
+        try:
+            origin = urlsplit(self.base_url)
+            _ = origin.port
+            if ((not injected_test and self.base_url != DEFAULT_URL)
+                    or origin.scheme not in ("https", "http") or not origin.hostname
+                    or origin.username is not None or origin.password is not None
+                    or origin.path or origin.query or origin.fragment):
+                raise ValueError("invalid origin")
+        except ValueError:
+            raise ShortsError("Shorts Studio requires the approved HTTPS origin", 503) from None
+        self._client = httpx.Client(timeout=timeout, transport=transport, trust_env=False,
+                                    follow_redirects=False,
+                                    headers={"User-Agent": "trending-shorts-studio/1.0"})
+
+    def configured(self) -> bool:
+        return bool(self.token)
+
+    def _request(self, method: str, path: str, headers: Optional[dict] = None,
+                 ok_extra: tuple = (), **kw) -> httpx.Response:
+        if not self.token:
+            raise ShortsError("Shorts Studio credential is unavailable", 503)
+        merged = {"Authorization": f"Bearer {self.token}", **(headers or {})}
+        try:
+            r = self._client.request(method, f"{self.base_url}{path}", headers=merged, **kw)
+        except httpx.HTTPError:
+            raise ShortsError("the Shorts app is unreachable", 502) from None
+        if r.status_code in (301, 302, 303, 307, 308):
+            raise ShortsError("the Shorts app answered with a redirect (refused)", 502)
+        if r.status_code == 409 and path.endswith(("/render", "/retry", "/reviewed-render", "/reviewed-retry", "/draft", "/review")):
+            try:
+                detail = r.json().get("detail")
+            except (ValueError, AttributeError):
+                detail = None
+            if detail == {"code": "draft_revision_changed"}:
+                raise ShortsError("Draft changed. Reload and review it before generating.", 409)
+            if detail == {"code": "visual_review_required"}:
+                raise ShortsError("Review the current news illustrations before rendering.", 409)
+        if r.status_code >= 400 and r.status_code not in ok_extra:
+            raise ShortsError(f"the Shorts app refused the request ({r.status_code})", r.status_code)
+        return r
+
+    # ---- integration API (scoped to integration-owned projects on the Shorts side) ----
+    def creation_receipt(self, operation_id: str) -> dict:
+        response = self._request("GET", f"/api/integrate/creation-receipts/{UUID(operation_id)}")
+        return self._creation_response(response, operation_id)
+
+    @staticmethod
+    def _creation_response(response: httpx.Response, operation_id: str) -> dict:
+        try:
+            result = response.json()
+            if isinstance(result, dict) and result.get("project_id") == f"integrated-{UUID(operation_id).hex}":
+                return result
+        except ValueError:
+            pass
+        raise ShortsError("The Shorts app returned an invalid creation receipt", 502)
+
+    def require_editorial_protocol(self) -> None:
+        try:
+            capabilities = self._request("GET", "/api/integrate/capabilities").json()
+            required = {"protocol_version": 3, "atomic_creation_receipts": 1,
+                        "versioned_outputs": 1, "draft_revisions": 1, "editorial_review": 1}
+            if not isinstance(capabilities, dict) or any(capabilities.get(k) != v for k, v in required.items()):
+                raise ShortsError("The Shorts app does not support the required editorial protocol", 502)
+        except (ShortsError, ValueError):
+            raise ShortsProtocolError("The Shorts app does not support the required editorial protocol or is unavailable", 502) from None
+
+    def _editorial_post(self, path: str, **options) -> httpx.Response:
+        """Use v3-only write paths even if the peer changes after a successful probe."""
+        self.require_editorial_protocol()
+        return self._request("POST", "/api/integrate/v3" + path, **options)
+
+    def require_creation_protocol(self) -> None:
+        self.require_editorial_protocol()
+
+    def _create(self, path: str, payload: dict, operation_id: str) -> dict:
+        try:
+            response = self._editorial_post(path, json=payload, headers={"Idempotency-Key": operation_id})
+        except ShortsError as exc:
+            if exc.status_code == 404:
+                raise ShortsProtocolError("The editorial write endpoint is unavailable. Retry the same request when the pair matches.", 502) from exc
+            raise
+        return self._creation_response(response, operation_id)
+
+    def create_news_short(self, payload: dict, operation_id: str) -> dict:
+        return self._create("/news-shorts", payload, operation_id)
+
+    def create_manual(self, text: str, mode: str, operation_id: str) -> dict:
+        return self._create("/projects", {"text": text, "mode": mode}, operation_id)
+
+    def state(self, pid: str) -> dict:
+        return self._request("GET", f"/api/integrate/projects/{pid}/state").json()
+
+    def message(self, pid: str, text: str) -> dict:
+        return self._editorial_post(f"/projects/{pid}/messages", json={"text": text}).json()
+
+    @staticmethod
+    def _scene_path(pid: str, sid: str) -> str:
+        if not re.fullmatch(r"[a-z0-9-]{1,64}", pid or "") or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", sid):
+            raise ShortsError("No project illustration", 404)
+        return f"/api/integrate/projects/{pid}/scenes/{sid}"
+
+    def review_illustration(self, pid: str, sid: str, fields: dict) -> dict:
+        path = self._scene_path(pid, sid).removeprefix("/api/integrate")
+        return self._editorial_post(path + "/review", json=fields).json()
+
+    def illustration(self, pid: str, sid: str, asset: str) -> httpx.Response:
+        if not re.fullmatch(r"[0-9a-f]{64}", asset):
+            raise ShortsError("No project illustration", 404)
+        return self._media(pid, "illustration", self._scene_path(pid, sid) + f"/illustration?asset={asset}")
+
+    def managed_chat(self, pid: str) -> dict:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", pid or ""):
+            raise ShortsError("No project chat is available", 404)
+        response = self._request("GET", f"/api/integrate/projects/{pid}/chat", ok_extra=(404,))
+        try:
+            payload = response.json()
+            if response.status_code == 404:
+                if payload == {"detail": "Not Found"}:
+                    raise ShortsChatHistoryMissing("Chat history route is not available", 404)
+                raise ShortsError("Project chat is unavailable", 404)
+            if not isinstance(payload, dict) or not isinstance(payload.get("messages"), list):
+                raise ValueError("invalid chat response")
+            payload.pop("legacy", None)  # only the local adapter may select send-only mode
+            return payload
+        except ValueError:
+            raise ShortsError("The Shorts app returned an invalid chat response", 502) from None
+
+    def legacy_chat_available(self, pid: str) -> bool:
+        state = self.state(pid)
+        return (isinstance(state, dict) and state.get("id") == pid and state.get("protocol_version") == 3
+                and isinstance(state.get("editorial_review_required"), bool)
+                and "project_controls_version" not in state)
+
+    def generation_history(self, pid: str) -> dict:
+        return self._request("GET", f"/api/integrate/projects/{pid}/history").json()
+
+    def draft_controls(self, pid: str, fields: dict) -> dict:
+        return self._editorial_post(f"/projects/{pid}/draft", json=fields).json()
+
+    def public_voices(self, pid: str) -> dict:
+        return self._request("GET", f"/api/integrate/projects/{pid}/voices").json()
+
+    def render(self, pid: str, quality: str = "standard", *, draft_revision: str) -> None:
+        self._editorial_post(f"/projects/{pid}/render", json={"quality": quality, "draft_revision": draft_revision})
+
+    def retry(self, pid: str) -> None:
+        self._editorial_post(f"/projects/{pid}/retry")
+
+    def cancel(self, pid: str) -> None:
+        self._editorial_post(f"/projects/{pid}/cancel")
+
+    # ---- binary assets (fixed types; upstream content type is never trusted) ----
+    def _media(self, pid: str, kind: str, path: str, range_header: str = "") -> httpx.Response:
+        if not self.token:
+            raise ShortsError("Shorts Studio is not configured", 503)
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", pid or ""):
+            raise ShortsError("No project output is available", 404)
+        headers = {"Authorization": f"Bearer {self.token}", "Accept-Encoding": "identity"}
+        if range_header:
+            if len(range_header) > 48:
+                raise ShortsError("Invalid byte range", 400)
+            headers["Range"] = range_header
+        try:
+            request = self._client.build_request("GET", f"{self.base_url}{path}", headers=headers)
+            response = self._client.send(request, stream=True)
+        except httpx.HTTPError:
+            raise ShortsError("the Shorts app is unreachable", 502) from None
+        valid = False
+        try:
+            if response.headers.get("content-encoding", "identity").lower() != "identity":
+                raise ShortsError("The Shorts app returned unsupported media encoding", 502)
+            if kind == "video" and response.status_code == 416:
+                content_range = response.headers.get("content-range", "")
+                if re.fullmatch(r"bytes \*/[0-9]{1,10}", content_range):
+                    valid = True
+                    return response
+            elif response.status_code == 200 or (kind == "video" and response.status_code == 206):
+                if response.headers.get("content-type", "").split(";", 1)[0] == MEDIA_TYPES[kind]:
+                    length = response.headers.get("content-length", "")
+                    if re.fullmatch(r"[0-9]{1,10}", length) and 0 < int(length) <= MAX_MEDIA_BYTES:
+                        if response.status_code == 200 and not response.headers.get("content-range"):
+                            valid = True
+                            return response
+                        match = re.fullmatch(r"bytes ([0-9]{1,10})-([0-9]{1,10})/([0-9]{1,10})",
+                                             response.headers.get("content-range", ""))
+                        if response.status_code == 206 and match:
+                            first, last, size = map(int, match.groups())
+                            if 0 <= first <= last < size <= MAX_MEDIA_BYTES and int(length) == last - first + 1:
+                                valid = True
+                                return response
+            elif response.status_code in (404, 410, 413):
+                raise ShortsError("No playable export is available", response.status_code)
+            raise ShortsError("The Shorts app returned invalid media metadata", 502)
+        finally:
+            if not valid:
+                response.close()
+
+    @staticmethod
+    def _version_suffix(version: str) -> str:
+        if version and not re.fullmatch(r"[0-9a-f]{12}", version):
+            raise ShortsError("Unknown render version", 404)
+        return f"?version={version}" if version else ""
+
+    def video(self, pid: str, range_header: str = "", version: str = "") -> httpx.Response:
+        return self._media(pid, "video", f"/api/integrate/projects/{pid}/files/final.mp4" + self._version_suffix(version), range_header)
+
+    def thumbnail(self, pid: str, version: str = "") -> httpx.Response:
+        return self._media(pid, "thumbnail", f"/api/integrate/projects/{pid}/files/thumbnail.jpg" + self._version_suffix(version))
+
+    def render_file(self, pid: str, kind: str, version: str) -> httpx.Response:
+        name = {"captions": "captions.srt", "metadata": "metadata.json", "report": "report.md"}.get(kind)
+        if not name or not version:
+            raise ShortsError("No verified render file is available", 404)
+        return self._media(pid, kind, f"/api/integrate/projects/{pid}/files/{name}" + self._version_suffix(version))
+
+    def export_zip(self, pid: str, version: str = "") -> httpx.Response:
+        return self._media(pid, "export", f"/api/integrate/projects/{pid}/export" + self._version_suffix(version))
+
+
+_client: Optional[ShortsClient] = None
+
+
+def get_client() -> ShortsClient:
+    global _client
+    if _client is None:
+        _client = ShortsClient()
+    return _client
+
+
+def set_client(c: Optional[ShortsClient]) -> None:
+    """Tests inject a fake here."""
+    global _client
+    _client = c

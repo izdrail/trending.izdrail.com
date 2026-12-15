@@ -1,4 +1,5 @@
 import time
+from http.cookies import SimpleCookie
 
 import pytest
 from fastapi.testclient import TestClient
@@ -46,10 +47,45 @@ def test_login_logout_flow(secured):
     assert c.get("/api/v2/trending").status_code == 401
 
 
-def test_cookie_secure_flag_behind_https_proxy(secured):
-    r = secured.post("/api/auth/login", json={"username": "stefan", "password": "correct horse"},
-                     headers={"x-forwarded-proto": "https"})
-    assert "secure" in r.headers["set-cookie"].lower()
+def _session_cookie(response):
+    parsed = SimpleCookie()
+    parsed.load(response.headers['set-cookie'])
+    return parsed[auth.COOKIE]
+
+
+@pytest.mark.parametrize('raw_proxy', ({}, {'x-forwarded-proto': 'http'}, {'x-forwarded-proto': 'https, http'}))
+def test_production_setting_is_secure_even_on_internal_http(secured, monkeypatch, raw_proxy):
+    monkeypatch.setenv('AUTH_COOKIE_SECURE', 'true')
+    login = secured.post('/api/auth/login', json={'username':'stefan','password':'correct horse'}, headers=raw_proxy)
+    assert login.status_code == 200
+    for response in (login, secured.post('/api/auth/logout', headers=raw_proxy)):
+        cookie = _session_cookie(response)
+        assert cookie['secure'] and cookie['httponly'] and cookie['samesite'] == 'lax' and cookie['path'] == '/'
+
+
+def test_https_login_session_and_logout(secured, monkeypatch):
+    monkeypatch.setenv('AUTH_COOKIE_SECURE', 'true')
+    client = TestClient(secured.app, base_url='https://testserver')
+    r = client.post('/api/auth/login', json={'username':'stefan','password':'correct horse'})
+    assert _session_cookie(r)['secure']
+    assert client.get('/api/auth/me').json()['authenticated']
+    assert _session_cookie(client.post('/api/auth/logout'))['secure']
+    assert not client.get('/api/auth/me').json()['authenticated']
+
+
+def test_local_http_login_and_direct_https_use_asgi_scheme(secured, monkeypatch):
+    monkeypatch.setenv('AUTH_COOKIE_SECURE', 'false')
+    creds = {'username':'stefan','password':'correct horse'}
+    local = secured.post('/api/auth/login', json=creds)
+    assert not _session_cookie(local)['secure'] and secured.get('/api/auth/me').json()['authenticated']
+    client = TestClient(secured.app, base_url='https://testserver')
+    assert _session_cookie(client.post('/api/auth/login', json=creds))['secure']
+
+
+def test_misspelled_setting_fails_secure(secured, monkeypatch):
+    monkeypatch.setenv('AUTH_COOKIE_SECURE','tru')
+    r = secured.post('/api/auth/login', json={'username':'stefan','password':'correct horse'})
+    assert _session_cookie(r)['secure']
 
 
 def test_token_tamper_expiry_and_password_change(secured, monkeypatch):

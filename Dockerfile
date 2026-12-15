@@ -14,6 +14,7 @@ RUN mvn -B -q -DskipTests -pl cli -am clean package && cp cli/target/cli.jar /cl
 FROM python:3.11-slim AS app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    AUTH_COOKIE_SECURE=true \
     DATA_DIR=/data \
     DATABASE_URL=sqlite:////data/trends.db
 WORKDIR /app
