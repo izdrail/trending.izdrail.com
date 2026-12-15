@@ -111,7 +111,7 @@ def to_dict(row: ShortsProjectRow) -> dict:
             "readiness": row.readiness, "output_version": row.output_version,
             "generated_at": row.generated_at.isoformat() + "Z" if row.generated_at else None,
             "thumbnail_url": f"/api/v2/shorts/{row.id}/thumbnail?version={row.output_version}"
-                             if row.output_version and row.status != "removed" else None}
+                             if row.output_version and row.thumbnail_ready and row.status != "removed" else None}
 
 
 REMOVED_MESSAGE = "This Short was removed from Shorts Studio. No replacement was created."
@@ -129,12 +129,19 @@ def update_not_removed(db: Session, row: ShortsProjectRow, **fields) -> ShortsPr
 def mark_removed(db: Session, row: ShortsProjectRow) -> ShortsProjectRow:
     return update_not_removed(db, row, status="removed", error=REMOVED_MESSAGE,
                               stage="", progress=0.0, has_video=0, creation_request=None, readiness=None,
-                              output_version=None, generated_at=None)
+                              output_version=None, thumbnail_ready=None, generated_at=None)
 
 
 def require_not_removed(row: ShortsProjectRow) -> None:
     if row.status == "removed":
         raise ShortsServiceError(REMOVED_MESSAGE, 410)
+
+
+def require_link(row: ShortsProjectRow) -> str:
+    require_not_removed(row)
+    if not row.remote_project_id:
+        raise ShortsServiceError("Wait for the original project to be linked", 409)
+    return row.remote_project_id
 
 
 def _project_projection(remote: dict, mapped: dict) -> dict:
@@ -153,6 +160,7 @@ def _project_projection(remote: dict, mapped: dict) -> dict:
         elif remote.get("editorial_review_required") is False:
             readiness = "ready_to_render"
     return {"readiness": readiness, "output_version": output_version,
+            "thumbnail_ready": int((remote.get("outputs") or {}).get("thumbnail.jpg") is True) if output_version else None,
             "generated_at": datetime.fromtimestamp(completion, timezone.utc).replace(tzinfo=None)
                             if completion is not None else None}
 
@@ -429,7 +437,7 @@ def post_message(db: Session, row: ShortsProjectRow, text: str, client: ShortsCl
     if not text.strip():
         raise ShortsServiceError("Message is empty", 422)
     try:
-        state = client.message(row.remote_project_id, text.strip())
+        state = client.message(require_link(row), text.strip())
     except ShortsError as exc:
         if exc.status_code == 410:
             mark_removed(db, row)
@@ -453,13 +461,14 @@ def approve_draft(db: Session, row: ShortsProjectRow, client: ShortsClient, revi
 def render(db: Session, row: ShortsProjectRow, client: ShortsClient, quality: str = "standard", *, draft_revision: str) -> None:
     require_not_removed(row)
     try:
-        client.render(row.remote_project_id, quality, draft_revision=draft_revision,
+        client.render(require_link(row), quality, draft_revision=draft_revision,
                       require_approval=row.article_id is not None or bool(row.source_url))
     except ShortsError as exc:
         if exc.status_code == 410:
             mark_removed(db, row)
         raise ShortsServiceError(str(exc), exc.status_code or 502)
-    require_not_removed(update_not_removed(db, row, status="rendering"))
+    require_not_removed(update_not_removed(db, row, status="rendering", readiness=None,
+                                            output_version=None, thumbnail_ready=None, generated_at=None, has_video=0))
 
 
 def retry(db: Session, row: ShortsProjectRow, client: ShortsClient) -> None:
@@ -469,7 +478,7 @@ def retry(db: Session, row: ShortsProjectRow, client: ShortsClient) -> None:
         submit_reserved(db, row, client)
         return
     try:
-        client.retry(row.remote_project_id, require_approval=row.article_id is not None or bool(row.source_url))
+        client.retry(require_link(row), require_approval=row.article_id is not None or bool(row.source_url))
     except ShortsError as exc:
         if exc.status_code == 410:
             mark_removed(db, row)
@@ -480,7 +489,7 @@ def retry(db: Session, row: ShortsProjectRow, client: ShortsClient) -> None:
 def cancel(db: Session, row: ShortsProjectRow, client: ShortsClient) -> None:
     require_not_removed(row)
     try:
-        client.cancel(row.remote_project_id)
+        client.cancel(require_link(row))
     except ShortsError as exc:
         if exc.status_code == 410:
             mark_removed(db, row)

@@ -768,7 +768,7 @@ def test_parity_render_downloads_are_named_allowlisted_and_exactly_versioned(api
     assert calls == [('remote-1','captions','abc123def456')]
 
 
-def test_paired_engine_visual_hold_and_explicit_second_retry(db, monkeypatch):
+def test_paired_engine_visual_hold_and_explicit_second_retry(db, article, monkeypatch):
     """Opt-in: real Trending client + API and real engine API + queue. Only image I/O is doubled."""
     import json
     import os
@@ -810,7 +810,7 @@ def test_paired_engine_visual_hold_and_explicit_second_retry(db, monkeypatch):
                                 "SHORTS_API_TOKEN": "fixture", "AUTH_USERNAME": "admin",
                                 "AUTH_PASSWORD": "test-password"}.items():
                 monkeypatch.setenv(name, value)
-            row = ShortsProjectRow(remote_project_id=pid, title="Fixture", status="ready")
+            row = ShortsProjectRow(remote_project_id=pid, title="Fixture", status="ready", article_id=article.id)
             db.add(row)
             db.commit()
             with TestClient(create_app(start_scheduler=False)) as trending:
@@ -833,7 +833,7 @@ def test_paired_engine_visual_hold_and_explicit_second_retry(db, monkeypatch):
                 assert "hold" not in ready["remote"]["job"]
                 new = ready["remote"]["illustration_reviews"]["s02"]
                 assert new["asset_sha256"] != image["asset_sha256"] and new["decision"] == "pending"
-                assert [path for method, path in calls if method == "POST"] == [f"/api/integrate/v3/projects/{pid}/draft"] * 2
+                assert [path for method, path in calls if method == "POST"] == [f"/api/integrate/v3/projects/{pid}/capacity-visual"] * 2
         finally:
             engine.stdin.close()
             engine.wait(timeout=10)
@@ -1072,7 +1072,7 @@ def test_dashboard_filters_counts_pagination_and_no_engine_state_calls(api_clien
     values = [
         dict(title='Alpha% story', status='ready', readiness='awaiting_review', article_id=article.id),
         dict(title='Alpha story', status='ready', readiness='ready_to_render'),
-        dict(title='Finished', status='done', output_version='a1b2c3d4e5f6', generated_at=datetime(2026,12,15,12)),
+        dict(title='Finished', status='done', output_version='a1b2c3d4e5f6', thumbnail_ready=1, generated_at=datetime(2026,12,15,12)),
         dict(title='Cancelled', status='cancelled'),
     ]
     for item in values:
@@ -1168,3 +1168,184 @@ def test_shorts_admission_has_bounded_body_and_rate_limit(api_client, article, c
     blocked = api_client.post(uri, json={'article_ids':[article.id]})
     assert blocked.status_code == 429 and int(blocked.headers['retry-after']) >= 1
     assert len(client_fake.created) == 1
+
+
+def _wire_state(pid='p1', **kwargs):
+    return dict(id=pid, title='Fixture', status='ready', created_at=1.0, updated_at=2.0,
+                stages=[], draft_revision='a'*64, output_version=None, protocol_version=3,
+                editorial_review_required=False, illustration_reviews={}, job=None, script=None,
+                controls={'voice_key':'piper:fixture','voice_speed':1.0,'music':False,'music_volume':0.1,
+                          'captions':False,'transitions':['auto']}, scenes=[], outputs={'final.mp4':False}) | kwargs
+
+
+def test_phase2_rejects_wrong_or_incomplete_peer_and_sanitizes_failed_render(api_client, db, monkeypatch):
+    import httpx
+    from app.shorts import client as cm
+    from app.shorts.client import ShortsClient
+    job = {'id':'b'*12,'kind':'render','status':'failed','stage':'check','progress':.84,'attempts':1,
+           'error':'private machine details from a fixture'}
+    wire_state = _wire_state(job=job, diagnostic='private raw field')
+    def read(req):
+        assert req.url.path.endswith('/p1/state')
+        return httpx.Response(200, json=wire_state)
+    monkeypatch.setattr(cm, '_client', ShortsClient('http://peer.invalid', token='fixture', transport=httpx.MockTransport(read)))
+    row = ShortsProjectRow(title='Saved', status='rendering', remote_project_id='p1')
+    db.add(row)
+    db.commit()
+    path = f'/api/v2/shorts/{row.id}'
+    data = api_client.get(path).json()
+    assert data['peer_state'] == 'current' and data['remote']['status'] == 'ready'
+    assert data['project']['status'] == 'failed' and data['project']['progress'] == .84
+    assert data['project']['error'] == svc.FAILED_MESSAGE and not data['links']
+    assert 'diagnostic' not in data['remote'] and 'private machine' not in str(data)
+    stamp = data['project']['mirror_checked_at']
+    for wire_state in (_wire_state(pid='wrong'), _wire_state(job={'id':'b'*12,'status':'queued'}),
+                       _wire_state(job={**job,'stage':'unknown'}), _wire_state(job={**job,'status':'xyz'}),
+                       _wire_state(job={**job,'status':'done'}, status='done')):
+        unavailable = api_client.get(path).json()
+        assert unavailable['peer_state'] == 'unavailable' and unavailable['remote'] == {}
+        assert unavailable['project']['status'] == 'failed' and unavailable['project']['mirror_checked_at'] == stamp
+
+
+def test_concurrent_old_observation_cannot_overwrite_or_return_fresh_after_newer_commit(db):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from app.db.session import SessionLocal
+    ready, release = Event(), Event()
+    row = ShortsProjectRow(title='Fixture', status='preparing', remote_project_id='linked-id')
+    db.add(row)
+    db.commit()
+    row_id = row.id
+    old = {'job':{'status':'running','kind':'prepare','stage':'voice','progress':.5},'title':'Old snapshot'}
+    newer = {'job':{'status':'done','kind':'prepare','stage':'done','progress':1.0},'title':'Newest snapshot'}
+    class Old:
+        def state(self, pid):
+            assert pid == 'linked-id'
+            ready.set()
+            assert release.wait(5)
+            return old
+    def read_old():
+        with SessionLocal() as session:
+            obj, remote, validity = svc.observe_project(session, svc.get_row(session,row_id), Old())
+            return obj.status, obj.title, remote, validity
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        pending = worker.submit(read_old)
+        try:
+            assert ready.wait(5)
+            with SessionLocal() as session:
+                row2 = svc.get_row(session,row_id)
+                assert svc.observe_project(session,row2,None,remote=newer)[2] == 'current'
+        finally:
+            release.set()
+        assert pending.result(timeout=6) == ('ready','Newest snapshot',{},'stale')
+    db.refresh(row)
+    assert row.mirror_sequence == 1 and row.status == 'ready'
+
+
+def test_media_stream_closes_upstream_on_disconnect_and_short_read():
+    import asyncio
+    from app.shorts.router import _proxy
+    class Stream:
+        status_code = 200
+        headers = {'content-length':'3'}
+        def __init__(self): self.closed=False
+        def iter_bytes(self, **_kw): yield b'x'
+        def close(self): self.closed=True
+    for disconnect in (True, False):
+        stream=Stream()
+        response=_proxy(stream,'video/mp4')
+        async def recv():
+            if disconnect:
+                return {'type':'http.disconnect'}
+            await asyncio.sleep(5)
+            return {'type':'http.disconnect'}
+        async def send(_message): pass
+        try:
+            asyncio.run(response({'type':'http','asgi':{'spec_version':'2.3'},'method':'GET'},recv,send))
+        except (OSError, BaseExceptionGroup) as exc:
+            assert not disconnect and 'Media body ended early' in repr(exc)
+        assert stream.closed
+
+
+def test_exact_paired_retained_mp4_bytes_equal_the_same_version_zip(api_client, db, monkeypatch):
+    import base64
+    from io import BytesIO
+    import json
+    import os
+    from pathlib import Path
+    import subprocess
+    from zipfile import ZipFile
+    import httpx
+    from app.shorts import client as cm
+    from app.shorts.client import ShortsClient
+    work = os.getenv('CHAT_COMPAT_NATIVE_ENGINE')
+    python = os.getenv('CHAT_COMPAT_ENGINE_PYTHON')
+    if not work or not python:
+        pytest.skip('provide the exact managed engine fixture')
+    driver = Path(__file__).parent/'fixtures'/'shorts_approval_peer.py'
+    with subprocess.Popen([python,str(driver),'versioned-output'],cwd=work,env={**os.environ,'PYTHONPATH':work},
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as proc:
+        try:
+            data = json.loads(proc.stdout.readline())
+            def wire(req):
+                proc.stdin.write(json.dumps({'method':req.method,'path':req.url.raw_path.decode(),
+                    'headers':dict(req.headers),'content':req.content.decode()})+'\n')
+                proc.stdin.flush()
+                result = json.loads(proc.stdout.readline())
+                return httpx.Response(result['status'], headers=result['headers'],
+                                      content=base64.b64decode(result['encoded']))
+            monkeypatch.setattr(cm,'_client',ShortsClient('http://fixture',token='test-integration-token-0123456789abcdef',
+                                                        transport=httpx.MockTransport(wire)))
+            row = ShortsProjectRow(title='Synthetic',status='done',remote_project_id=data['pid'])
+            db.add(row)
+            db.commit()
+            url = f'/api/v2/shorts/{row.id}'
+            read = api_client.get(url).json()
+            assert read['project']['output_version'] == data['versions'][-1]
+            assert read['project']['generated_at'] and read['project']['thumbnail_url'] is None
+            assert 'thumbnail' not in read['links']  # fixture has no thumbnail file
+            older = data['versions'][0]
+            mp4 = api_client.get(f'{url}/mp4?version={older}')
+            bundle = api_client.get(f'{url}/export?version={older}')
+            assert mp4.status_code == bundle.status_code == 200
+            assert ZipFile(BytesIO(bundle.content)).read('final.mp4') == mp4.content
+            assert mp4.content.startswith(b'Synthetic media 1,')
+            assert api_client.get(read['links']['video']).content.startswith(b'Synthetic media 2,')
+            seek = api_client.get(f'{url}/mp4?version={older}', headers={'Range':'bytes=1-3'})
+            assert seek.status_code == 206 and seek.content == mp4.content[1:4]
+            assert api_client.get(f'{url}/mp4?version={"a"*12}').status_code == 404
+        finally:
+            proc.stdin.close()
+            assert proc.wait(timeout=10) == 0
+
+
+def test_legacy_illustration_requires_verified_legacy_while_managed_retry_never_uses_legacy_write(api_client, db, article, monkeypatch):
+    import httpx
+    from app.shorts import client as cm
+    from app.shorts.client import ShortsClient, WORKSPACE_FEATURES
+    base = {'protocol_version':3, 'atomic_creation_receipts':1, 'versioned_outputs':1, 'draft_revisions':1,
+            'editorial_review':1, 'workspace':'single-admin', 'visual_source':'ai'}
+    caps = base
+    calls = []
+    def wire(req):
+        calls.append((req.method, req.url.path))
+        if req.url.path.endswith('/capabilities'):
+            return httpx.Response(200,json=caps)
+        if req.url.path.endswith('/state'):
+            return httpx.Response(200,json=_wire_state(pid='linked-id',editorial_review_required=True))
+        return httpx.Response(202,json={'accepted':True})
+    monkeypatch.setattr(cm,'_client',ShortsClient('http://fixture',token='fixture',transport=httpx.MockTransport(wire)))
+    row = ShortsProjectRow(title='Fixture',status='ready',remote_project_id='linked-id',article_id=article.id)
+    db.add(row)
+    db.commit()
+    url = f'/api/v2/shorts/{row.id}'
+    p = {'draft_revision':'a'*64, 'scene_id':'s01'}
+    assert api_client.post(url+'/draft',json={**p,'kind':'visual'}).status_code == 503
+    assert not [c for c in calls if c[0] == 'POST']
+    assert api_client.post(url+'/legacy-illustration',json=p).status_code == 202
+    assert [c for c in calls if c[0] == 'POST'] == [('POST','/api/integrate/v3/projects/linked-id/draft')]
+    caps = {**base,'workspace_contract_version':1,**dict.fromkeys(WORKSPACE_FEATURES,1)}
+    calls.clear()
+    assert api_client.post(url+'/legacy-illustration',json=p).status_code == 503
+    assert api_client.post(url+'/draft',json={**p,'kind':'visual'}).status_code == 202
+    assert [c for c in calls if c[0] == 'POST'] == [('POST','/api/integrate/v3/projects/linked-id/capacity-visual')]

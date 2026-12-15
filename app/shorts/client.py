@@ -21,7 +21,7 @@ from typing import Optional
 
 import httpx
 
-from app.shorts.contracts import History, PeerChat, PeerState
+from app.shorts.contracts import (Acknowledgement, DraftAccepted, History, PeerChat, PeerState, RenderAccepted, Voices)
 from app.shorts.token import requested, resolve_token
 
 DEFAULT_URL = "https://shorts.izdrail.com"
@@ -38,6 +38,7 @@ def availability_payload(mode: str, capabilities: dict | None = None) -> dict:
     return {"version": 1, "mode": mode, "configured": mode in ("verified_legacy", "verified_managed"),
             "features": features}
 MAX_MEDIA_BYTES = 256 * 1024 * 1024
+MAX_JSON_BYTES = 2 * 1024 * 1024
 MEDIA_TYPES = {"video": "video/mp4", "thumbnail": "image/jpeg", "illustration": "image/jpeg", "export": "application/zip", "captions": "text/plain",
                "metadata": "application/json", "report": "text/markdown"}
 
@@ -91,9 +92,17 @@ class ShortsClient:
                  ok_extra: tuple = (), **kw) -> httpx.Response:
         if not self.token:
             raise ShortsError("Shorts Studio credential is unavailable", 503)
-        merged = {"Authorization": f"Bearer {self.token}", **(headers or {})}
+        merged = {"Authorization": f"Bearer {self.token}", "Accept-Encoding": "identity", **(headers or {})}
         try:
-            r = self._client.request(method, f"{self.base_url}{path}", headers=merged, **kw)
+            with self._client.stream(method, f"{self.base_url}{path}", headers=merged, **kw) as reply:
+                if reply.headers.get("content-encoding", "identity").lower() != "identity":
+                    raise ShortsProtocolError("The Shorts app returned an unsupported response encoding.", 502)
+                body = bytearray()
+                for chunk in reply.iter_bytes(chunk_size=65536):
+                    if len(body) + len(chunk) > MAX_JSON_BYTES:
+                        raise ShortsProtocolError("The Shorts app returned an oversized response.", 502)
+                    body.extend(chunk)
+                r = httpx.Response(reply.status_code, content=bytes(body))
         except httpx.HTTPError:
             raise ShortsError("the Shorts app is unreachable", 502) from None
         if r.status_code in (301, 302, 303, 307, 308):
@@ -119,7 +128,11 @@ class ShortsClient:
 
     # ---- integration API (scoped to integration-owned projects on the Shorts side) ----
     def creation_receipt(self, operation_id: str) -> dict:
-        response = self._request("GET", f"/api/integrate/creation-receipts/{UUID(operation_id)}")
+        try:
+            key = UUID(operation_id)
+        except (ValueError, AttributeError, TypeError):
+            raise ShortsProtocolError("The original Shorts operation key is invalid.", 502) from None
+        response = self._request("GET", f"/api/integrate/creation-receipts/{key}")
         return self._creation_response(response, operation_id)
 
     @staticmethod
@@ -127,10 +140,10 @@ class ShortsClient:
         try:
             result = response.json()
             if isinstance(result, dict) and result.get("project_id") == f"integrated-{UUID(operation_id).hex}":
-                return result
+                return {"project_id": result["project_id"]}
         except ValueError:
             pass
-        raise ShortsError("The Shorts app returned an invalid creation receipt", 502)
+        raise ShortsProtocolError("The Shorts app returned an invalid creation receipt", 502)
 
     def require_editorial_protocol(self) -> dict:
         try:
@@ -160,12 +173,16 @@ class ShortsClient:
             return availability_payload("unavailable")
         return availability_payload("verified_managed", caps)
 
-    def _editorial_post(self, path: str, *, require_approval: bool = False, **options) -> httpx.Response:
-        """Use v3-only writes; old peers must not receive approval-dependent requests."""
+    def _editorial_post(self, path: str, *, require_approval: bool = False, require_capacity: bool = False,
+                        **options) -> httpx.Response:
+        """Use v3-only writes; old peers must not receive feature-dependent requests."""
         capabilities = self.require_editorial_protocol()
         marker = capabilities.get("draft_approval")
         if require_approval and (type(marker) is not int or marker != 1):
             raise ShortsProtocolError("News rendering requires a Shorts engine with draft approval support.", 503)
+        marker = capabilities.get("managed_visual_retry")
+        if require_capacity and (type(marker) is not int or marker != 1):
+            raise ShortsProtocolError("This Shorts engine does not support capacity-held illustration retry.", 503)
         return self._request("POST", "/api/integrate/v3" + path, **options)
 
     def require_creation_protocol(self) -> None:
@@ -202,8 +219,16 @@ class ShortsClient:
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", pid or ""):
             raise ShortsError("No linked Shorts project is available", 404)
 
+    @staticmethod
+    def _decode(response: httpx.Response, dto) -> dict:
+        try:
+            return dto.model_validate_json(response.content).model_dump()
+        except ValueError:
+            raise ShortsProtocolError("The Shorts app returned an invalid response.", 502) from None
+
     def message(self, pid: str, text: str) -> dict:
-        return self._editorial_post(f"/projects/{pid}/messages", json={"text": text}).json()
+        self._check_project_id(pid)
+        return self._decode(self._editorial_post(f"/projects/{pid}/messages", json={"text": text}), Acknowledgement)
 
     @staticmethod
     def _scene_path(pid: str, sid: str) -> str:
@@ -213,7 +238,7 @@ class ShortsClient:
 
     def review_illustration(self, pid: str, sid: str, fields: dict) -> dict:
         path = self._scene_path(pid, sid).removeprefix("/api/integrate")
-        return self._editorial_post(path + "/review", json=fields).json()
+        return self._decode(self._editorial_post(path + "/review", json=fields), Acknowledgement)
 
     def illustration(self, pid: str, sid: str, asset: str) -> httpx.Response:
         if not re.fullmatch(r"[0-9a-f]{64}", asset):
@@ -248,11 +273,21 @@ class ShortsClient:
         except ValueError:
             raise ShortsProtocolError("The Shorts app returned invalid project history.", 502) from None
 
-    def draft_controls(self, pid: str, fields: dict) -> dict:
-        return self._editorial_post(f"/projects/{pid}/draft", json=fields).json()
+    def draft_controls(self, pid: str, fields: dict, *, require_capacity: bool = False) -> dict:
+        self._check_project_id(pid)
+        route = "capacity-visual" if require_capacity else "draft"
+        return self._decode(self._editorial_post(f"/projects/{pid}/{route}", require_capacity=require_capacity,
+                                                 json=fields), DraftAccepted)
+
+    def legacy_illustration(self, pid: str, fields: dict) -> dict:
+        self._check_project_id(pid)
+        if self.availability()["mode"] != "verified_legacy" or not self.legacy_chat_available(pid):
+            raise ShortsProtocolError("Legacy illustration regeneration requires the verified older Shorts engine.", 503)
+        return self.draft_controls(pid, {**fields, "kind": "visual"})
 
     def public_voices(self, pid: str) -> dict:
-        return self._request("GET", f"/api/integrate/projects/{pid}/voices").json()
+        self._check_project_id(pid)
+        return self._decode(self._request("GET", f"/api/integrate/projects/{pid}/voices"), Voices)
 
     def approve_draft(self, pid: str, revision: str, *, approving_admin: str) -> dict:
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", pid or ""):
@@ -268,16 +303,25 @@ class ShortsClient:
         return receipt
 
     def render(self, pid: str, quality: str = "standard", *, draft_revision: str, require_approval: bool = False) -> None:
+        self._check_project_id(pid)
         route = "approved-render" if require_approval else "render"
-        self._editorial_post(f"/projects/{pid}/{route}", require_approval=require_approval,
-                             json={"quality": quality, "draft_revision": draft_revision})
+        result = self._editorial_post(f"/projects/{pid}/{route}", require_approval=require_approval,
+                                      json={"quality": quality, "draft_revision": draft_revision})
+        self._decode(result, RenderAccepted)
 
     def retry(self, pid: str, *, require_approval: bool = False) -> None:
+        self._check_project_id(pid)
         route = "approved-retry" if require_approval else "retry"
-        self._editorial_post(f"/projects/{pid}/{route}", require_approval=require_approval)
+        result = self._decode(self._editorial_post(f"/projects/{pid}/{route}", require_approval=require_approval),
+                              Acknowledgement)
+        if result["ok"] is not True:
+            raise ShortsProtocolError("The Shorts app did not confirm this retry.", 502)
 
     def cancel(self, pid: str) -> None:
-        self._editorial_post(f"/projects/{pid}/cancel")
+        self._check_project_id(pid)
+        result = self._decode(self._editorial_post(f"/projects/{pid}/cancel"), Acknowledgement)
+        if result["ok"] is not True:
+            raise ShortsError("No active Shorts job was cancelled.", 409)
 
     # ---- binary assets (fixed types; upstream content type is never trusted) ----
     def _media(self, pid: str, kind: str, path: str, range_header: str = "") -> httpx.Response:

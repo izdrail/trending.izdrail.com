@@ -112,6 +112,7 @@ class ShortsProjectRow(Base):
     mirror_sequence = Column(Integer)
     readiness = Column(String(20))
     output_version = Column(String(12))
+    thumbnail_ready = Column(Integer)
     generated_at = Column(DateTime)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)

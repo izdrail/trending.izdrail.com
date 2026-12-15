@@ -87,7 +87,7 @@ def _v11_shorts_mirror_projection(engine: Engine) -> None:
             raise RuntimeError("Duplicate Shorts operation keys: resolve before applying v11")
         for name, data_type in (("mirror_checked_at", "DATETIME"), ("mirror_sequence", "INTEGER"),
                                 ("readiness", "VARCHAR(20)"), ("output_version", "VARCHAR(12)"),
-                                ("generated_at", "DATETIME")):
+                                ("thumbnail_ready", "INTEGER"), ("generated_at", "DATETIME")):
             if name not in columns:
                 conn.execute(text(f"ALTER TABLE shorts_projects ADD COLUMN {name} {data_type}"))
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_shorts_creation_key ON shorts_projects(creation_key) "

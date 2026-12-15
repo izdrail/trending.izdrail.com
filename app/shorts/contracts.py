@@ -14,6 +14,9 @@ Text = Annotated[str, Field(max_length=20000)]
 Timestamp = Annotated[float, Field(ge=0, le=4102444800)]
 JobStatus = Literal['queued', 'running', 'done', 'failed', 'cancelled']
 JobKind = Literal['prepare', 'render', 'full', 'chat_action']
+JobStage = Literal['queued', 'waiting_dispatch', 'recovering', 'starting', 'retrying', 'script', 'plan', 'voice',
+                   'captions', 'media', 'compose', 'check', 'qa', 'render', 'finalize', 'done', 'needs_review',
+                   'cancelled', 'failed']
 SAFE_JOB_ERRORS = {
     'Edit the narration to use the source date or neutral wording before rendering.',
     'Review the current news illustrations before rendering.',
@@ -36,7 +39,7 @@ class Job(Wire):
     id: Version
     kind: JobKind
     status: JobStatus
-    stage: Annotated[str, Field(pattern=r'^[a-z_]{1,32}$')]
+    stage: JobStage
     progress: Annotated[float, Field(ge=0, le=1)]
     attempts: Annotated[int, Field(ge=0)]
     error: Text | None
@@ -180,3 +183,20 @@ class HistoryEntry(Wire):
 
 class History(Wire):
     history: list[HistoryEntry] = Field(max_length=25)
+
+
+class Voices(Wire):
+    voices: dict[Literal['piper', 'kokoro'], list[Label]]
+
+
+class Acknowledgement(Wire):
+    ok: bool
+
+
+class DraftAccepted(Wire):
+    accepted: Literal[True]
+
+
+class RenderAccepted(Wire):
+    ok: Literal[True]
+    job: Literal['render']

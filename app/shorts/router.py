@@ -8,12 +8,11 @@ from datetime import date
 import os
 import re
 from time import monotonic
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from starlette.background import BackgroundTask
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from sqlalchemy.orm import Session
 
 from app.core import auth
@@ -58,7 +57,7 @@ class NewsSourceReview(BaseModel):
 
 
 class FromNews(BaseModel):
-    article_id: int
+    article_id: Annotated[StrictInt, Field(gt=0)]
     source_review: NewsSourceReview | None = None
     source_revision: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
     auto_render: bool = False
@@ -70,7 +69,7 @@ class FromNews(BaseModel):
 
 
 class BatchFromNews(BaseModel):
-    article_ids: List[int] = Field(min_length=1, max_length=20)
+    article_ids: List[StrictInt] = Field(min_length=1, max_length=20)
     auto_render: bool = False
     voice: str = Field("", max_length=120)
     captions: bool = True
@@ -113,6 +112,12 @@ class VisualReview(BaseModel):
     draft_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
     asset_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     decision: str = Field(pattern="^(approved|subject_mismatch|suspect_lettering)$")
+
+
+class LegacyIllustration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    draft_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    scene_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")
 
 
 class DraftApproval(BaseModel):
@@ -192,7 +197,7 @@ def create_from_news(body: FromNews, db: Session = Depends(get_db), client: Shor
     outcome = svc.creation_outcome(row)
     payload = {"project": svc.to_dict(row), "outcome": {"article_id": body.article_id, **outcome}}
     if outcome["state"] != "confirmed_linked":
-        return JSONResponse(status_code=202, content=payload, headers=PRIVATE)
+        return JSONResponse(status_code=410 if row.status == "removed" else 202, content=payload, headers=PRIVATE)
     return payload
 
 
@@ -234,8 +239,13 @@ def create_manual(body: ManualShort, db: Session = Depends(get_db), client: Shor
     try:
         row = svc.create_manual(db, body.text, client, body.mode)
     except svc.ShortsServiceError as exc:
-        raise _err(exc)
-    return {"project": svc.to_dict(row)}
+        return JSONResponse(status_code=exc.status_code,
+                            content={"detail": str(exc), "outcome": svc.creation_outcome(error=exc)}, headers=PRIVATE)
+    outcome = svc.creation_outcome(row)
+    payload = {"project": svc.to_dict(row), "outcome": outcome}
+    if outcome["state"] != "confirmed_linked":
+        return JSONResponse(status_code=410 if row.status == "removed" else 202, content=payload, headers=PRIVATE)
+    return payload
 
 
 @router.get("/{project_id}")
@@ -271,6 +281,10 @@ def project_detail(project_id: int, db: Session = Depends(get_db), client: Short
                  for name in ("video", "thumbnail", "export", "mp4")}
         outputs = remote.get("outputs")
         if isinstance(outputs, dict):
+            if outputs.get("export.zip") is False:
+                links.pop("export", None)
+            if outputs.get("thumbnail.jpg") is False:
+                links.pop("thumbnail", None)
             links.update({kind: f"/api/v2/shorts/{row.id}/render-files/{kind}?version={version}"
                           for kind, name in {"captions": "captions.srt", "metadata": "metadata.json", "report": "report.md"}.items()
                           if outputs.get(name) is True})
@@ -392,7 +406,8 @@ def edit_draft(project_id: int, body: DraftEdit, db: Session = Depends(get_db),
         svc.require_not_removed(row)
         if not row.remote_project_id:
             raise svc.ShortsServiceError("Wait for the original project to be linked", 409)
-        client.draft_controls(row.remote_project_id, body.model_dump(exclude_none=True))
+        client.draft_controls(row.remote_project_id, body.model_dump(exclude_none=True),
+                              require_capacity=body.kind == "visual" and (row.article_id is not None or bool(row.source_url)))
         svc.require_not_removed(svc.sync_row(db, row, client))
     except ShortsError as exc:
         if exc.status_code == 410:
@@ -401,6 +416,26 @@ def edit_draft(project_id: int, body: DraftEdit, db: Session = Depends(get_db),
     except svc.ShortsServiceError as exc:
         raise _err(exc)
     return {"project": svc.to_dict(row)}
+
+
+@router.post("/{project_id}/legacy-illustration", status_code=202)
+def legacy_illustration(project_id: int, body: LegacyIllustration, db: Session = Depends(get_db),
+                        client: ShortsClient = Depends(shorts_client)):
+    try:
+        row = svc.get_row(db, project_id)
+        pid = svc.require_link(row)
+        if row.article_id is None and not row.source_url:
+            raise svc.ShortsServiceError("Use draft controls for a manual Shorts project", 409)
+        client.legacy_illustration(pid, body.model_dump())
+        row = svc.sync_row(db, row, client)
+        svc.require_not_removed(row)
+        return {"project": svc.to_dict(row)}
+    except ShortsError as exc:
+        if exc.status_code == 410:
+            svc.mark_removed(db, row)
+        raise _err(svc.ShortsServiceError(str(exc), exc.status_code or 502))
+    except svc.ShortsServiceError as exc:
+        raise _err(exc)
 
 
 @router.post("/{project_id}/approval")
@@ -446,6 +481,18 @@ def cancel_project(project_id: int, db: Session = Depends(get_db), client: Short
     return {"project": svc.to_dict(row)}
 
 
+class _MediaStream(StreamingResponse):
+    def __init__(self, *args, close, **kwargs):
+        self._close_upstream = close
+        super().__init__(*args, **kwargs)
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._close_upstream()
+
+
 def _proxy(resp, media_type: str, filename: Optional[str] = None):
     """Send a bounded upstream stream to the authenticated browser, without buffering the video."""
     headers = dict(PRIVATE)
@@ -474,8 +521,8 @@ def _proxy(resp, media_type: str, filename: Optional[str] = None):
         finally:
             resp.close()
 
-    return StreamingResponse(blocks(), status_code=resp.status_code, media_type=media_type, headers=headers,
-                             background=BackgroundTask(resp.close))
+    return _MediaStream(blocks(), status_code=resp.status_code, media_type=media_type, headers=headers,
+                        close=resp.close)
 
 
 OutputVersion = Query(..., pattern=r"^[0-9a-f]{12}$")
