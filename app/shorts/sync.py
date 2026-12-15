@@ -8,6 +8,7 @@ import asyncio
 import os
 from typing import Callable, Optional
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.logging import logger
@@ -17,6 +18,7 @@ from app.shorts import service as svc
 from app.shorts.client import enabled, get_client
 
 TICK_SECONDS = 15
+MAX_ROWS_PER_TICK = 8
 
 
 class ShortsSync:
@@ -25,6 +27,7 @@ class ShortsSync:
         self._env = env if env is not None else dict(os.environ)
         self._task: Optional[asyncio.Task] = None
         self._stop = asyncio.Event()
+        self._last_id = 0
 
     def tick(self) -> int:
         if not enabled(self._env):
@@ -34,7 +37,18 @@ class ShortsSync:
             return 0
         db = self._session_factory()
         try:
-            rows = db.query(ShortsProjectRow).filter(ShortsProjectRow.status.in_(svc.ACTIVE)).all()
+            row = ShortsProjectRow
+            # Previously completed rows get one initial projection without unbounded dashboard fan-out.
+            # Rotate the bounded queue to avoid starving later rows when a peer is unavailable.
+            candidates = db.query(row).filter(or_(row.status.in_(svc.ACTIVE),
+                (row.status == "done") & (row.mirror_checked_at.is_(None)))).order_by(
+                    row.mirror_checked_at, row.id)
+            rows = candidates.filter(row.id > self._last_id).order_by(None).order_by(row.id).limit(MAX_ROWS_PER_TICK).all()
+            if len(rows) < MAX_ROWS_PER_TICK:
+                rows.extend(candidates.filter(row.id <= self._last_id).order_by(None).order_by(row.id)
+                            .limit(MAX_ROWS_PER_TICK - len(rows)).all())
+            if rows:
+                self._last_id = rows[-1].id
             for r in rows:
                 if r.remote_project_id:
                     svc.sync_row(db, r, client)

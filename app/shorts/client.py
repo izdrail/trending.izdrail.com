@@ -21,9 +21,22 @@ from typing import Optional
 
 import httpx
 
+from app.shorts.contracts import History, PeerChat, PeerState
 from app.shorts.token import requested, resolve_token
 
 DEFAULT_URL = "https://shorts.izdrail.com"
+WORKSPACE_FEATURES = ("managed_projects", "managed_chat_history", "expanded_controls", "draft_approval",
+                      "managed_visual_retry", "versioned_mp4", "zip_export")
+
+
+def availability_payload(mode: str, capabilities: dict | None = None) -> dict:
+    if mode == "verified_managed":
+        features = {key: capabilities[key] == 1 for key in WORKSPACE_FEATURES}
+    else:
+        features = {key: mode == "verified_legacy" and key in ("managed_projects", "versioned_mp4", "zip_export")
+                    for key in WORKSPACE_FEATURES}
+    return {"version": 1, "mode": mode, "configured": mode in ("verified_legacy", "verified_managed"),
+            "features": features}
 MAX_MEDIA_BYTES = 256 * 1024 * 1024
 MEDIA_TYPES = {"video": "video/mp4", "thumbnail": "image/jpeg", "illustration": "image/jpeg", "export": "application/zip", "captions": "text/plain",
                "metadata": "application/json", "report": "text/markdown"}
@@ -50,7 +63,7 @@ def enabled(env: Optional[dict] = None) -> bool:
 
 class ShortsClient:
     def __init__(self, base_url: Optional[str] = None, token: Optional[str] = None,
-                 timeout: float = 30.0, transport: Optional[httpx.BaseTransport] = None,
+                 timeout: float = 8.0, transport: Optional[httpx.BaseTransport] = None,
                  env: Optional[dict] = None):
         e = env if env is not None else os.environ
         self.base_url = (base_url if base_url is not None
@@ -67,7 +80,7 @@ class ShortsClient:
                 raise ValueError("invalid origin")
         except ValueError:
             raise ShortsError("Shorts Studio requires the approved HTTPS origin", 503) from None
-        self._client = httpx.Client(timeout=timeout, transport=transport, trust_env=False,
+        self._client = httpx.Client(timeout=httpx.Timeout(timeout, connect=min(3.0, timeout)), transport=transport, trust_env=False,
                                     follow_redirects=False,
                                     headers={"User-Agent": "trending-shorts-studio/1.0"})
 
@@ -124,11 +137,28 @@ class ShortsClient:
             capabilities = self._request("GET", "/api/integrate/capabilities").json()
             required = {"protocol_version": 3, "atomic_creation_receipts": 1,
                         "versioned_outputs": 1, "draft_revisions": 1, "editorial_review": 1}
-            if not isinstance(capabilities, dict) or any(capabilities.get(k) != v for k, v in required.items()):
+            if not isinstance(capabilities, dict) or any(type(capabilities.get(k)) is not int or capabilities[k] != v
+                                                         for k, v in required.items()):
                 raise ShortsError("The Shorts app does not support the required editorial protocol", 502)
             return capabilities
         except (ShortsError, ValueError):
             raise ShortsProtocolError("The Shorts app does not support the required editorial protocol or is unavailable", 502) from None
+
+    def availability(self) -> dict:
+        try:
+            caps = self.require_editorial_protocol()
+        except ShortsError:
+            return availability_payload("unavailable")
+        if caps.get("workspace") != "single-admin" or caps.get("visual_source") != "ai":
+            return availability_payload("unavailable")
+        if "workspace_contract_version" not in caps:
+            if any(key in caps for key in WORKSPACE_FEATURES):
+                return availability_payload("unavailable")
+            return availability_payload("verified_legacy")
+        if (type(caps["workspace_contract_version"]) is not int or caps["workspace_contract_version"] != 1
+                or any(type(caps.get(key)) is not int or caps[key] != 1 for key in WORKSPACE_FEATURES)):
+            return availability_payload("unavailable")
+        return availability_payload("verified_managed", caps)
 
     def _editorial_post(self, path: str, *, require_approval: bool = False, **options) -> httpx.Response:
         """Use v3-only writes; old peers must not receive approval-dependent requests."""
@@ -157,7 +187,20 @@ class ShortsClient:
         return self._create("/projects", {"text": text, "mode": mode}, operation_id)
 
     def state(self, pid: str) -> dict:
-        return self._request("GET", f"/api/integrate/projects/{pid}/state").json()
+        self._check_project_id(pid)
+        response = self._request("GET", f"/api/integrate/projects/{pid}/state")
+        try:
+            state = PeerState.model_validate_json(response.content)
+            if state.id != pid:
+                raise ValueError("wrong linked project")
+            return state.project_response()
+        except ValueError:
+            raise ShortsProtocolError("The Shorts app returned invalid project state.", 502) from None
+
+    @staticmethod
+    def _check_project_id(pid: str) -> None:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", pid or ""):
+            raise ShortsError("No linked Shorts project is available", 404)
 
     def message(self, pid: str, text: str) -> dict:
         return self._editorial_post(f"/projects/{pid}/messages", json={"text": text}).json()
@@ -187,10 +230,7 @@ class ShortsClient:
                 if payload == {"detail": "Not Found"}:
                     raise ShortsChatHistoryMissing("Chat history route is not available", 404)
                 raise ShortsError("Project chat is unavailable", 404)
-            if not isinstance(payload, dict) or not isinstance(payload.get("messages"), list):
-                raise ValueError("invalid chat response")
-            payload.pop("legacy", None)  # only the local adapter may select send-only mode
-            return payload
+            return PeerChat.model_validate(payload).model_dump()
         except ValueError:
             raise ShortsError("The Shorts app returned an invalid chat response", 502) from None
 
@@ -201,7 +241,12 @@ class ShortsClient:
                 and "project_controls_version" not in state)
 
     def generation_history(self, pid: str) -> dict:
-        return self._request("GET", f"/api/integrate/projects/{pid}/history").json()
+        self._check_project_id(pid)
+        response = self._request("GET", f"/api/integrate/projects/{pid}/history")
+        try:
+            return History.model_validate_json(response.content).model_dump()
+        except ValueError:
+            raise ShortsProtocolError("The Shorts app returned invalid project history.", 502) from None
 
     def draft_controls(self, pid: str, fields: dict) -> dict:
         return self._editorial_post(f"/projects/{pid}/draft", json=fields).json()
@@ -209,11 +254,11 @@ class ShortsClient:
     def public_voices(self, pid: str) -> dict:
         return self._request("GET", f"/api/integrate/projects/{pid}/voices").json()
 
-    def approve_draft(self, pid: str, revision: str) -> dict:
+    def approve_draft(self, pid: str, revision: str, *, approving_admin: str) -> dict:
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", pid or ""):
             raise ShortsError("No project draft is available", 404)
         response = self._editorial_post(f"/projects/{pid}/approval", require_approval=True,
-                                        json={"draft_revision": revision})
+                                        json={"draft_revision": revision, "approving_admin": approving_admin})
         try:
             receipt = response.json()
         except ValueError:
@@ -241,10 +286,19 @@ class ShortsClient:
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", pid or ""):
             raise ShortsError("No project output is available", 404)
         headers = {"Authorization": f"Bearer {self.token}", "Accept-Encoding": "identity"}
+        requested_range = None
         if range_header:
-            if len(range_header) > 48:
+            match = re.fullmatch(r"bytes=([0-9]{0,10})-([0-9]{0,10})", range_header.strip())
+            if not match or not any(match.groups()):
                 raise ShortsError("Invalid byte range", 400)
-            headers["Range"] = range_header
+            raw_start, raw_end = match.groups()
+            start, end = (int(raw_start) if raw_start else None), (int(raw_end) if raw_end else None)
+            if start is not None and end is not None and end < start:
+                raise ShortsError("Invalid byte range", 400)
+            if start is None and end == 0:
+                raise ShortsError("Invalid byte range", 400)
+            requested_range = start, end
+            headers["Range"] = range_header.strip()
         try:
             request = self._client.build_request("GET", f"{self.base_url}{path}", headers=headers)
             response = self._client.send(request, stream=True)
@@ -256,21 +310,29 @@ class ShortsClient:
                 raise ShortsError("The Shorts app returned unsupported media encoding", 502)
             if kind == "video" and response.status_code == 416:
                 content_range = response.headers.get("content-range", "")
-                if re.fullmatch(r"bytes \*/[0-9]{1,10}", content_range):
-                    valid = True
-                    return response
+                unsatisfied = re.fullmatch(r"bytes \*/([0-9]{1,10})", content_range)
+                if requested_range and unsatisfied:
+                    total = int(unsatisfied[1])
+                    if total <= MAX_MEDIA_BYTES and (total == 0 or (requested_range[0] is not None
+                                                                     and requested_range[0] >= total)):
+                        valid = True
+                        return response
             elif response.status_code == 200 or (kind == "video" and response.status_code == 206):
                 if response.headers.get("content-type", "").split(";", 1)[0] == MEDIA_TYPES[kind]:
                     length = response.headers.get("content-length", "")
                     if re.fullmatch(r"[0-9]{1,10}", length) and 0 < int(length) <= MAX_MEDIA_BYTES:
-                        if response.status_code == 200 and not response.headers.get("content-range"):
+                        if response.status_code == 200 and not requested_range and not response.headers.get("content-range"):
                             valid = True
                             return response
                         match = re.fullmatch(r"bytes ([0-9]{1,10})-([0-9]{1,10})/([0-9]{1,10})",
                                              response.headers.get("content-range", ""))
-                        if response.status_code == 206 and match:
+                        if response.status_code == 206 and match and requested_range:
                             first, last, size = map(int, match.groups())
-                            if 0 <= first <= last < size <= MAX_MEDIA_BYTES and int(length) == last - first + 1:
+                            start, end = requested_range
+                            target = ((max(0, size - end), size - 1) if start is None
+                                      else (start, min(size - 1, end) if end is not None else size - 1))
+                            if ((first, last) == target and 0 <= first <= last < size <= MAX_MEDIA_BYTES
+                                    and int(length) == last - first + 1):
                                 valid = True
                                 return response
             elif response.status_code in (404, 410, 413):

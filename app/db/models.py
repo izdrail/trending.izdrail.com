@@ -107,9 +107,16 @@ class ShortsProjectRow(Base):
     progress = Column(Float, default=0)
     has_video = Column(Integer, default=0)
     error = Column(Text, default="")
+    # Observation metadata, not authoritative engine state. Nullable for pre-v11 rows.
+    mirror_checked_at = Column(DateTime)
+    mirror_sequence = Column(Integer)
+    readiness = Column(String(20))
+    output_version = Column(String(12))
+    generated_at = Column(DateTime)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     __table_args__ = (
+        Index("uq_shorts_creation_key", "creation_key", unique=True, sqlite_where=text("creation_key IS NOT NULL")),
         # one active short per article (race-safe duplicate prevention); failed/cancelled frees the slot
         Index("uq_shorts_active_article", "article_id", unique=True,
               sqlite_where=text("article_id IS NOT NULL AND status IN ('creating','queued','preparing','ready','rendering')")),
