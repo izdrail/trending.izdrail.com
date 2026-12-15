@@ -1,0 +1,833 @@
+"""Shorts Studio: news-to-short linkage, duplicate guard, status mirroring, API surface."""
+import pytest
+from fastapi.testclient import TestClient
+
+from app.db.models import ArticleRow, ShortsProjectRow
+from app.shorts import service as svc
+from app.shorts.client import ShortsError
+from app.shorts.news_source import story_revision
+
+
+class FakeShortsClient:
+    """In-memory stand-in for the Shorts app: records calls, serves a controllable state."""
+
+    def __init__(self):
+        self.created = []
+        self.chats = []
+        self.messages = []
+        self.rendered = []
+        self.retried = []
+        self.cancelled = []
+        self.next_pid = 0
+        self.remote = {"title": "T", "status": "ready", "stages": [],
+                       "job": {"id": "job-1", "kind": "prepare", "status": "done", "stage": "media",
+                               "progress": 1.0, "attempts": 1, "error": None},
+                       "outputs": {"final.mp4": False}, "script": None, "scenes": []}
+
+    def require_creation_protocol(self):
+        pass
+
+    def configured(self):
+        return True
+
+    def create_news_short(self, payload, operation_id):
+        self.created.append(payload)
+        self.next_pid += 1
+        return {"project_id": f"remote-{self.next_pid}", "job": "prepare", "state_url": "x"}
+
+    def create_manual(self, text, mode, operation_id):
+        self.chats.append((text, mode))
+        self.next_pid += 1
+        return {"project_id": f"remote-{self.next_pid}"}
+
+    def message(self, pid, text):
+        self.messages.append((pid, text))
+        return {"ok": True}
+
+    def state(self, pid):
+        return self.remote
+
+    def render(self, pid, quality="standard", *, draft_revision):
+        self.rendered.append((pid, quality, draft_revision))
+
+    def retry(self, pid):
+        self.retried.append(pid)
+
+    def cancel(self, pid):
+        self.cancelled.append(pid)
+
+
+@pytest.fixture
+def client_fake():
+    return FakeShortsClient()
+
+
+@pytest.fixture
+def article(db):
+    a = ArticleRow(url="https://news.example/story", provider="google_news", title="Big story",
+                   source="Example News", summary="A summary of the story.", keyword="story")
+    db.add(a)
+    db.commit()
+    db.refresh(a)
+    return a
+
+
+def test_create_from_news_preserves_the_article_linkage(db, article, client_fake):
+    row = svc.create_from_article(db, article.id, client_fake, voice="en_GB-alba-medium")
+    assert row.article_id == article.id
+    assert row.remote_project_id == "remote-1"
+    assert row.headline == "Big story" and row.source_name == "Example News"
+    payload = client_fake.created[0]
+    assert payload["headline"] == "Big story"
+    assert payload["description"] == "A summary of the story."
+    assert payload["source_url"] == "https://news.example/story"
+    assert payload["source_name"] == "Example News"
+    assert payload["voice"] == "en_GB-alba-medium"
+
+
+def test_duplicate_active_short_is_blocked(db, article, client_fake):
+    svc.create_from_article(db, article.id, client_fake)
+    with pytest.raises(svc.ShortsServiceError) as e:
+        svc.create_from_article(db, article.id, client_fake)
+    assert e.value.status_code == 409
+    with pytest.raises(svc.ShortsServiceError) as forced:
+        svc.create_from_article(db, article.id, client_fake, force=True)
+    assert forced.value.status_code == 409 and len(client_fake.created) == 1
+
+
+def test_unknown_article_is_404(db, client_fake):
+    with pytest.raises(svc.ShortsServiceError) as e:
+        svc.create_from_article(db, 999, client_fake)
+    assert e.value.status_code == 404
+
+
+def test_status_mapping_covers_the_pipeline_states():
+    assert svc.map_remote({"outputs": {"final.mp4": True}, "job": {}})["status"] == "queued"
+    assert svc.map_remote({"outputs": {}, "job": {"status": "failed", "error": "boom"}})["status"] == "failed"
+    assert svc.map_remote({"outputs": {}, "job": {"status": "running", "stage": "script"}})["status"] == "preparing"
+    assert svc.map_remote({"outputs": {}, "job": {"status": "running", "stage": "render"}})["status"] == "rendering"
+    assert svc.map_remote({"outputs": {}, "job": {"status": "done", "stage": "media"}})["status"] == "ready"
+    assert svc.map_remote({"outputs": {}, "job": {}})["status"] == "queued"
+
+
+def test_sync_mirrors_remote_status(db, article, client_fake):
+    row = svc.create_from_article(db, article.id, client_fake)
+    svc.sync_row(db, row, client_fake)
+    assert row.status == "ready"
+    client_fake.remote = {"title": "T", "job": {"status": "failed", "stage": "media", "progress": 0.4,
+                                                "error": "no media"}, "outputs": {"final.mp4": False}}
+    svc.sync_row(db, row, client_fake)
+    assert row.status == "failed" and row.error == "no media"
+
+
+def test_remote_outage_keeps_the_local_mirror(db, article, client_fake):
+    row = svc.create_from_article(db, article.id, client_fake)
+
+    def down(pid):
+        raise ShortsError("connection refused")
+
+    client_fake.state = down
+    svc.sync_row(db, row, client_fake)
+    assert row.status == "queued"  # unchanged, no exception
+
+
+def test_manual_create_uses_the_chat_pipeline(db, client_fake):
+    row = svc.create_manual(db, "A script about the weather today.", client_fake)
+    assert row.article_id is None
+    assert client_fake.chats[0][0].startswith("A script")
+
+
+# ---- API surface ----
+
+@pytest.fixture
+def api_client(db, client_fake, monkeypatch):
+    from app.factory import create_app
+    from app.shorts import client as client_mod
+    monkeypatch.setattr(client_mod, "_client", client_fake)
+    monkeypatch.setenv("SHORTS_SYNC_ENABLED", "false")  # deterministic: no background ticks during API tests
+    monkeypatch.setenv("SHORTS_STUDIO_ENABLED", "true")
+    monkeypatch.setenv("SHORTS_API_TOKEN", "test-token")
+    monkeypatch.setenv("AUTH_USERNAME", "admin")
+    monkeypatch.setenv("AUTH_PASSWORD", "test-password")
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as c:
+        r = c.post("/api/auth/login", json={"username": "admin", "password": "test-password"})
+        assert r.status_code == 200, r.text
+        yield c
+
+
+ENGINE_HOLD = ("Illustrations are paused because the configured image worker could not take the request. "
+               "Your script is saved. Retry this project when capacity is available.")
+
+
+def _held_remote(**over):
+    remote = {"title": "T", "status": "ready", "draft_revision": "d" * 64,
+              "outputs": {"final.mp4": False},
+              "job": {"id": "job-9", "kind": "chat_action", "status": "failed", "stage": "media",
+                      "progress": 0.4, "attempts": 1, "error": ENGINE_HOLD,
+                      "hold": {"code": "image_capacity_visual", "scene_id": "s01"}},
+              "scenes": [{"id": "s01", "can_regenerate": True}]}
+    remote.update(over)
+    return remote
+
+
+def test_held_illustration_retry_maps_to_ready_with_retry_retained(api_client, article, client_fake):
+    """Real route + service mapping; only the upstream engine is faked. A scoped illustration
+    retry held on image-worker capacity must not make the intact draft look failed: the project
+    stays ready, the held reason is surfaced, and the scene still offers its Retry control."""
+    r = api_client.post("/api/v2/shorts/from-news", json={"article_id": article.id})
+    assert r.status_code == 201, r.text
+    pid = r.json()["project"]["id"]
+    client_fake.remote = _held_remote()
+    d = api_client.get(f"/api/v2/shorts/{pid}")
+    assert d.status_code == 200, d.text
+    project = d.json()["project"]
+    assert project["status"] == "ready"
+    assert project["stage"] == "media"
+    assert project["error"] == svc.IMAGE_RETRY_HELD
+    assert d.json()["remote"]["scenes"][0]["can_regenerate"] is True
+    # capacity clears, the explicit second retry succeeds, and the hold message clears
+    client_fake.remote = {"title": "T", "status": "ready", "draft_revision": "e" * 64,
+                          "outputs": {"final.mp4": False},
+                          "job": {"id": "job-10", "kind": "structured_draft", "status": "done",
+                                  "stage": "media", "progress": 1.0, "attempts": 1, "error": None}}
+    project = api_client.get(f"/api/v2/shorts/{pid}").json()["project"]
+    assert project["status"] == "ready" and project["error"] == ""
+
+
+def test_capacity_hold_outside_a_scoped_retry_still_fails(api_client, article, client_fake):
+    """The narrow mapping must not swallow real failures: initial prepare holds, non-draft jobs
+    and other media errors keep the existing failed mapping."""
+    r = api_client.post("/api/v2/shorts/from-news", json={"article_id": article.id})
+    assert r.status_code == 201, r.text
+    pid = r.json()["project"]["id"]
+    # same marker on the initial prepare job (no draft yet): still failed
+    client_fake.remote = _held_remote(draft_revision=None,
+                                      job={"id": "job-1", "kind": "prepare", "status": "failed",
+                                           "stage": "media", "progress": 0.4, "attempts": 1,
+                                           "error": ENGINE_HOLD})
+    project = api_client.get(f"/api/v2/shorts/{pid}").json()["project"]
+    assert project["status"] == "failed" and project["error"] == ENGINE_HOLD
+    # a draft-scoped job with any other media error: still failed
+    client_fake.remote = _held_remote(job={"id": "job-2", "kind": "structured_draft", "status": "failed",
+                                           "stage": "media", "progress": 0.4, "attempts": 1,
+                                           "error": "no media"})
+    project = api_client.get(f"/api/v2/shorts/{pid}").json()["project"]
+    assert project["status"] == "failed" and project["error"] == "no media"
+    # the capacity marker on a render job: still failed, not quietly ready
+    client_fake.remote = _held_remote(job={"id": "job-3", "kind": "render", "status": "failed",
+                                           "stage": "media", "progress": 0.4, "attempts": 1,
+                                           "error": ENGINE_HOLD})
+    project = api_client.get(f"/api/v2/shorts/{pid}").json()["project"]
+    assert project["status"] == "failed" and project["error"] == ENGINE_HOLD
+
+
+def test_api_create_from_news_and_detail(api_client, article, client_fake):
+    r = api_client.post("/api/v2/shorts/from-news", json={"article_id": article.id})
+    assert r.status_code == 201, r.text
+    pid = r.json()["project"]["id"]
+    d = api_client.get(f"/api/v2/shorts/{pid}")
+    assert d.status_code == 200
+    body = d.json()
+    assert body["project"]["status"] == "ready"
+    assert body["links"] == {}
+    client_fake.remote = {"status": "done", "output_version": "a1b2c3d4e5f6",
+                          "outputs": {"final.mp4": True}, "job": {"kind": "render", "status": "done"}}
+    links = api_client.get(f"/api/v2/shorts/{pid}").json()["links"]
+    assert links == {kind: f"/api/v2/shorts/{pid}/{kind}?version=a1b2c3d4e5f6"
+                     for kind in ("video", "thumbnail", "export")}
+    listing = api_client.get("/api/v2/shorts").json()
+    assert listing["configured"] is True and len(listing["projects"]) == 1
+
+
+def test_api_batch_creates_one_short_per_story(api_client, db, client_fake):
+    ids = []
+    for i in range(3):
+        a = ArticleRow(url=f"https://news.example/{i}", provider="gdelt", title=f"Story {i}", summary="A source summary.")
+        db.add(a)
+        db.commit()
+        db.refresh(a)
+        ids.append(a.id)
+    r = api_client.post("/api/v2/shorts/from-news/batch", json={"article_ids": ids + [999]})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert len(body["created"]) == 3
+    assert len(body["skipped"]) == 1 and body["skipped"][0]["article_id"] == 999
+
+
+def test_api_messages_render_retry_cancel(api_client, article, client_fake):
+    pid = api_client.post("/api/v2/shorts/from-news", json={"article_id": article.id}).json()["project"]["id"]
+    m = api_client.post(f"/api/v2/shorts/{pid}/messages", json={"text": "make it shorter"})
+    assert m.status_code == 200
+    assert client_fake.messages[0][1] == "make it shorter"
+    url = f"/api/v2/shorts/{pid}/render"
+    for payload in ({}, {"quality": "draft"}, {"draft_revision": ""}, {"draft_revision": "x" * 64}):
+        assert api_client.post(url, json=payload).status_code == 422
+    assert api_client.post(url).status_code == 422
+    assert client_fake.rendered == []
+    rev = "a" * 64
+    assert api_client.post(url, json={"quality": "draft", "draft_revision": rev}).status_code == 200
+    assert client_fake.rendered == [("remote-1", "draft", rev)]
+    assert api_client.post(f"/api/v2/shorts/{pid}/retry").status_code == 200
+    assert client_fake.retried == ["remote-1"]
+    assert api_client.post(f"/api/v2/shorts/{pid}/cancel").status_code == 200
+    assert client_fake.cancelled == ["remote-1"]
+
+
+def test_shorts_routes_fail_closed_without_a_session(api_client):
+    anon = api_client
+    anon.cookies.clear()
+    for method, path in (("get", "/api/v2/shorts"), ("post", "/api/v2/shorts/from-news"),
+                         ("get", "/api/v2/shorts/1"), ("get", "/api/v2/shorts/1/video"),
+                         ("get", "/api/v2/shorts/1/export")):
+        kw = {"json": {"article_id": 1}} if method == "post" else {}
+        r = getattr(anon, method)(path, **kw)
+        assert r.status_code == 401, f"{method} {path} -> {r.status_code}"
+
+
+def test_shorts_routes_fail_closed_when_disabled(db, client_fake, monkeypatch):
+    from app.factory import create_app
+    from app.shorts import client as client_mod
+    monkeypatch.setattr(client_mod, "_client", client_fake)
+    monkeypatch.setenv("SHORTS_SYNC_ENABLED", "false")
+    monkeypatch.setenv("SHORTS_API_TOKEN", "test-token")
+    monkeypatch.delenv("SHORTS_STUDIO_ENABLED", raising=False)
+    monkeypatch.setenv("AUTH_USERNAME", "admin")
+    monkeypatch.setenv("AUTH_PASSWORD", "test-password")
+    with TestClient(create_app(start_scheduler=False)) as c:
+        c.post("/api/auth/login", json={"username": "admin", "password": "test-password"})
+        assert c.get("/api/v2/shorts").status_code == 503
+        assert c.post("/api/v2/shorts/from-news", json={"article_id": 1}).status_code == 503
+
+
+def test_done_status_needs_a_current_artifact_not_a_stale_file():
+    assert svc.map_remote({"outputs": {"final.mp4": True},
+                           "job": {"status": "running", "stage": "render"}})["status"] == "rendering"
+    assert svc.map_remote({"outputs": {"final.mp4": True},
+                           "job": {"status": "failed", "error": "x"}})["status"] == "failed"
+    assert svc.map_remote({"outputs": {"final.mp4": True}, "job": {"status": "done", "kind": "render"}})["status"] == "done"
+    assert svc.map_remote({"outputs": {"final.mp4": True}, "job": {"status": "done", "kind": "prepare"}})["status"] == "ready"
+
+
+def test_visual_source_is_forwarded(db, article, client_fake):
+    row = svc.create_from_article(db, article.id, client_fake, visual_source="ai")
+    assert row.id
+    assert client_fake.created[0]["visual_source"] == "ai"
+
+
+def test_from_news_api_validates_visual_source(api_client, article):
+    r = api_client.post("/api/v2/shorts/from-news", json={"article_id": article.id, "visual_source": "nope"})
+    assert r.status_code == 422
+    r = api_client.post("/api/v2/shorts/from-news", json={"article_id": article.id, "visual_source": "ai"})
+    assert r.status_code == 201
+
+
+def test_client_and_proxy_pass_416_with_content_range(api_client, article, client_fake, monkeypatch):
+    import httpx
+    from app.shorts.client import ShortsClient
+
+    def handler(request):
+        assert request.headers["authorization"] == "Bearer t"
+        assert request.headers["range"] == "bytes=50-60"
+        return httpx.Response(416, headers={"content-range": "bytes */10"})
+
+    c = ShortsClient(base_url="http://fixture", token="t", transport=httpx.MockTransport(handler),
+                     env={"SHORTS_ALLOW_HTTP": "true"})
+    r = c.video("pid", "bytes=50-60")
+    assert r.status_code == 416 and r.headers["content-range"] == "bytes */10"
+
+    pid = api_client.post("/api/v2/shorts/from-news", json={"article_id": article.id}).json()["project"]["id"]
+    client_fake.video = lambda _pid, range_header="", version="": httpx.Response(416, headers={"content-range": "bytes */10"})
+    r = api_client.get(f"/api/v2/shorts/{pid}/video?version=a1b2c3d4e5f6", headers={"range": "bytes=50-60"})
+    assert r.status_code == 416 and r.headers["content-range"] == "bytes */10"
+
+
+
+def test_lost_create_response_reconciles_without_another_submission(db, article, client_fake):
+    requests = []
+
+    def accepted_but_timed_out(payload, operation_id):
+        requests.append(operation_id)
+        raise ShortsError("timeout", 502)
+
+    client_fake.create_news_short = accepted_but_timed_out
+    row = svc.create_from_article(db, article.id, client_fake)
+    assert row.status == "creating" and row.remote_project_id is None
+    with pytest.raises(svc.ShortsServiceError) as duplicate:
+        svc.create_from_article(db, article.id, client_fake, force=True)
+    assert duplicate.value.status_code == 409
+    client_fake.creation_receipt = lambda key: {"project_id": "joined"} if key == requests[0] else None
+    row = svc.reconcile_creation(db, row, client_fake)
+    assert row.remote_project_id == "joined" and row.creation_request is None
+    assert len(requests) == 1
+
+
+def test_retry_uses_same_creation_key_after_uncertain_response(db, article, client_fake):
+    requests = []
+
+    def accepts_on_second_call(payload, operation_id):
+        requests.append((payload, operation_id))
+        if len(requests) == 1:
+            raise ShortsError("timeout", 502)
+        return {"project_id": "joined"}
+
+    client_fake.create_news_short = accepts_on_second_call
+    row = svc.create_from_article(db, article.id, client_fake)
+    svc.retry(db, row, client_fake)
+    assert row.status == "queued" and row.remote_project_id == "joined"
+    assert len(requests) == 2 and requests[0] == requests[1]
+
+
+
+def test_abandoned_reservation_becomes_explicitly_retryable_without_a_create(db, article, client_fake):
+    from datetime import datetime, timedelta
+    from uuid import uuid4
+    from app.db.models import ShortsProjectRow
+    row = ShortsProjectRow(article_id=article.id, title=article.title, status="creating",
+                           creation_key=str(uuid4()), creation_request={"headline": article.title},
+                           created_at=datetime.utcnow() - timedelta(minutes=2))
+    db.add(row)
+    db.commit()
+    def missing(_):
+        raise ShortsError("not found", 404)
+    client_fake.creation_receipt = missing
+    svc.reconcile_creation(db, row, client_fake)
+    assert row.status == "creating" and row.error == svc.PENDING_RECEIPT and client_fake.created == []
+    svc.retry(db, row, client_fake)
+    assert row.status == "queued" and len(client_fake.created) == 1
+
+
+
+def test_auth_proxy_streams_bounded_206_bytes(api_client, article, client_fake):
+    import httpx
+    from app.shorts.client import ShortsClient
+
+    def handler(req):
+        assert req.url.params["version"] == "a1b2c3d4e5f6"
+        assert req.headers["range"] == "bytes=1-3"
+        assert req.headers["accept-encoding"] == "identity"
+        return httpx.Response(206, content=b"123", headers={"content-type": "video/mp4", "content-range": "bytes 1-3/10"})
+
+    actual = ShortsClient(base_url="http://fixture", token="t", transport=httpx.MockTransport(handler),
+                          env={"SHORTS_ALLOW_HTTP": "true"})
+    client_fake.video = actual.video
+    pid = api_client.post("/api/v2/shorts/from-news", json={"article_id": article.id}).json()["project"]["id"]
+    response = api_client.get(f"/api/v2/shorts/{pid}/video?version=a1b2c3d4e5f6", headers={"range": "bytes=1-3"})
+    assert response.status_code == 206 and response.content == b"123"
+    assert response.headers["content-range"] == "bytes 1-3/10"
+    assert response.headers["cache-control"] == "no-store"
+
+
+
+def test_production_client_has_no_environment_only_http_or_alternate_origin():
+    from app.shorts.client import ShortsClient, DEFAULT_URL
+    for url in ("http://127.0.0.1:8001", "https://alternate.example", "https://shorts.izdrail.com:444"):
+        with pytest.raises(ShortsError, match="approved HTTPS origin"):
+            ShortsClient(env={"SHORTS_API_URL": url, "SHORTS_ALLOW_HTTP": "true"})
+    assert ShortsClient(env={}).base_url == DEFAULT_URL
+
+
+def test_only_confirmed_removal_is_terminal_and_releases_article(db, article, client_fake):
+    row = svc.create_from_article(db, article.id, client_fake)
+    def stale(_):
+        raise ShortsError("not found", 404)
+    client_fake.state = stale
+    svc.sync_row(db, row, client_fake)
+    assert row.status == "queued"
+    def removed(_):
+        raise ShortsError("removed", 410)
+    client_fake.state = removed
+    svc.sync_row(db, row, client_fake)
+    assert row.status == "removed" and row.has_video == 0
+    with pytest.raises(svc.ShortsServiceError) as error:
+        svc.retry(db, row, client_fake)
+    assert error.value.status_code == 410
+    assert svc.create_from_article(db, article.id, client_fake).id != row.id
+
+
+def test_pending_receipt_tombstone_cannot_silently_recreate(db, article, client_fake):
+    from uuid import uuid4
+    from app.db.models import ShortsProjectRow
+    row = ShortsProjectRow(article_id=article.id, title=article.title, status="creating",
+                           creation_key=str(uuid4()), creation_request={"headline": article.title})
+    db.add(row)
+    db.commit()
+    def removed(_):
+        raise ShortsError("removed", 410)
+    client_fake.creation_receipt = removed
+    svc.reconcile_creation(db, row, client_fake)
+    assert row.status == "removed" and row.creation_request is None
+    assert client_fake.created == []
+
+
+
+def test_old_or_mixed_protocol_cannot_reserve_or_post(db, article):
+    from uuid import uuid4
+    import httpx
+    from app.db.models import ShortsProjectRow
+    from app.shorts.client import ShortsClient
+    for caps in ({"atomic_creation_receipts": 1},
+                 {"protocol_version": 2, "atomic_creation_receipts": 1, "draft_revisions": 1, "versioned_outputs": 1}):
+        calls = []
+        def handler(request):
+            calls.append((request.method, request.url.path))
+            return httpx.Response(200, json=caps)
+        client = ShortsClient(base_url="http://fixture", token="test", transport=httpx.MockTransport(handler))
+        with pytest.raises(svc.ShortsServiceError, match="does not support the required editorial protocol"):
+            svc.create_from_article(db, article.id, client)
+        with pytest.raises(ShortsError, match="does not support the required editorial protocol"):
+            client.create_manual("Text", "script", str(uuid4()))
+        assert calls == [("GET", "/api/integrate/capabilities")] * 2
+        assert db.query(ShortsProjectRow).count() == 0
+
+
+def test_stale_session_cannot_revive_confirmed_removal(db, article, client_fake):
+    from sqlalchemy.orm import Session
+    row = svc.create_from_article(db, article.id, client_fake)
+    with Session(bind=db.get_bind()) as older:
+        stale_row = svc.get_row(older, row.id)
+        assert stale_row.status == "queued"
+        svc.mark_removed(db, row)
+        replacement = svc.create_from_article(db, article.id, client_fake)
+        got = svc.sync_row(older, stale_row, client_fake, remote={"title": "Late answer", "status": "ready",
+                          "job": {"status": "done", "kind": "prepare"}})
+        assert got.status == "removed" and not got.has_video
+        assert svc.get_row(older, replacement.id).status == "queued"
+
+
+
+def test_mixed_existing_project_cannot_render_or_retry(api_client, article, client_fake, monkeypatch):
+    import httpx
+    from app.shorts.client import ShortsClient
+    from app.shorts import router
+    pid = api_client.post('/api/v2/shorts/from-news',json={'article_id':article.id}).json()['project']['id']
+    old = {'protocol_version': 2, 'atomic_creation_receipts': 1, 'versioned_outputs': 1, 'draft_revisions': 1}
+    for caps in (old, {**old,'protocol_version':3}):
+        calls = []
+        def remote(request):
+            calls.append((request.method, request.url.path))
+            return httpx.Response(200,json=caps)
+        outbound = ShortsClient(base_url='http://fixture',token='fixture',transport=httpx.MockTransport(remote))
+        api_client.app.dependency_overrides[router.shorts_client] = lambda: outbound
+        render = api_client.post(f'/api/v2/shorts/{pid}/render',json={'draft_revision':'a'*64})
+        retry = api_client.post(f'/api/v2/shorts/{pid}/retry')
+        assert render.status_code == retry.status_code == 502
+        assert calls == [('GET','/api/integrate/capabilities')]*2
+
+
+
+def test_every_provider_capable_write_uses_revision_specific_endpoint():
+    import httpx
+    from uuid import uuid4
+    from app.shorts.client import ShortsClient
+    caps = {'protocol_version': 3, 'atomic_creation_receipts': 1, 'versioned_outputs': 1,
+            'draft_revisions': 1, 'editorial_review': 1}
+    operations = (
+        ('/news-shorts', lambda c: c.create_news_short({'headline':'Example'},str(uuid4()))),
+        ('/projects', lambda c: c.create_manual('Example','script',str(uuid4()))),
+        ('/projects/p/draft', lambda c: c.draft_controls('p',{'kind':'visual','scene_id':'s1'})),
+        ('/projects/p/messages', lambda c: c.message('p','replace the first illustration')),
+        ('/projects/p/render', lambda c: c.render('p',draft_revision='a'*64)),
+        ('/projects/p/retry', lambda c: c.retry('p')),
+        ('/projects/p/cancel', lambda c: c.cancel('p')),
+    )
+    for expected, operation in operations:
+        for handshake in ({**caps,'protocol_version':2}, {k:v for k,v in caps.items() if k!='editorial_review'}, caps):
+            requests = []
+            def emulate(req):
+                requests.append((req.method, req.url.path))
+                if req.method == 'GET':
+                    return httpx.Response(200,json=handshake)
+                # The peer has changed to v2. It has none of the v3 paths.
+                return httpx.Response(404)
+            client=ShortsClient(base_url='http://fixture',token='x',transport=httpx.MockTransport(emulate))
+            with pytest.raises(ShortsError):
+                operation(client)
+            check = [('GET','/api/integrate/capabilities')]
+            if handshake==caps:
+                check.append(('POST','/api/integrate/v3'+expected))
+            assert requests==check
+
+
+@pytest.fixture
+def headline_only(db):
+    from datetime import datetime
+    row = ArticleRow(url="https://news.google.com/rss/articles/opaque", provider="google_news",
+                     title="The annual garden bird count", source="The Daily Observer",
+                     published_at=datetime(2026, 12, 14, 12, 0), summary=None)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+SOURCE_REVIEW = {"summary": "Observers counted garden birds for one hour.\nThe survey ran in December.",
+                 "publisher_url": "https://observer.example/science/garden-bird-count", "publisher_confirmed": True}
+
+
+def test_source_review_persists_only_in_linked_short(api_client, db, headline_only, client_fake):
+    article = api_client.get(f"/api/v2/news/articles/{headline_only.id}").json()["article"]
+    assert article["shorts_source_review"] == {"summary": True, "publisher_url": True}
+    missing = api_client.post("/api/v2/shorts/from-news", json={"article_id": headline_only.id})
+    assert missing.status_code == 422 and "Review the source" in missing.json()["detail"]
+    assert not client_fake.created and not db.query(ShortsProjectRow).count()
+    r = api_client.post("/api/v2/shorts/from-news", json={"article_id": headline_only.id, "source_revision": story_revision(headline_only), "source_review": SOURCE_REVIEW})
+    assert r.status_code == 201, r.text
+    project = r.json()["project"]
+    pair = {"description": SOURCE_REVIEW["summary"].replace("\n", " "), "source_url": SOURCE_REVIEW["publisher_url"],
+            "headline": headline_only.title, "source_name": headline_only.source, "published_at": "2026-12-14"}
+    assert project["article_id"] == headline_only.id
+    assert {key: project[key] for key in pair} == pair
+    assert {key: client_fake.created[0][key] for key in pair} == pair
+    assert client_fake.created[0]["auto_render"] is False and not client_fake.rendered
+    db.refresh(headline_only)
+    assert headline_only.summary is None and headline_only.url == article["url"]
+    reopened = api_client.get(f"/api/v2/shorts/{project['id']}").json()
+    assert {key: reopened["project"][key] for key in pair} == pair
+    assert reopened["links"] == {}
+    duplicate = api_client.post("/api/v2/shorts/from-news", json={"article_id": headline_only.id, "source_revision": story_revision(headline_only), "source_review": SOURCE_REVIEW})
+    assert duplicate.status_code == 409 and len(client_fake.created) == 1
+
+
+@pytest.mark.parametrize("url", ["http://observer.example/article", "https://127.0.0.1/article",
+                                  "https://u@observer.example/article", "https://news.google.com/rss/articles/opaque",
+                                  "https://localhost/article", "https://[::1]/article",
+                                  "https://observer.example/#section", "https://observer.example:444/article",
+                                  "https://observer.example/%20article\x00", "https://bad_domain.test/article"])
+def test_invalid_source_url_rejected_before_creation(api_client, db, headline_only, client_fake, url):
+    response = api_client.post("/api/v2/shorts/from-news", json={"article_id": headline_only.id, "source_revision": story_revision(headline_only),
+                               "source_review": {**SOURCE_REVIEW, "publisher_url": url}})
+    assert response.status_code == 422
+    assert not client_fake.created and not db.query(ShortsProjectRow).count()
+
+
+@pytest.mark.parametrize("summary", ["  ", "<b>Article</b>", "Read https://observer.example/source", "a" * 1201, "line\u202e"])
+def test_bad_summary_never_starts_a_short(api_client, db, headline_only, client_fake, summary):
+    response = api_client.post("/api/v2/shorts/from-news", json={"article_id": headline_only.id, "source_revision": story_revision(headline_only),
+                              "source_review": {**SOURCE_REVIEW, "summary": summary}})
+    assert response.status_code == 422
+    assert not client_fake.created and not db.query(ShortsProjectRow).count()
+
+
+def test_metadata_cannot_override_attribution_or_enable_auto_render(api_client, db, headline_only, client_fake):
+    for body in ({"source_review": {**SOURCE_REVIEW, "headline": "Override"}},
+                 {"source_review": SOURCE_REVIEW, "auto_render": True}):
+        response = api_client.post("/api/v2/shorts/from-news", json={"article_id": headline_only.id, "source_revision": story_revision(headline_only), **body})
+        assert response.status_code == 422
+    assert not client_fake.created and not db.query(ShortsProjectRow).count()
+
+
+def test_batch_skips_incomplete_stories_for_review(api_client, db, article, headline_only, client_fake):
+    r = api_client.post("/api/v2/shorts/from-news/batch", json={"article_ids": [article.id, headline_only.id]})
+    assert r.status_code == 201
+    result = r.json()
+    assert [project["article_id"] for project in result["created"]] == [article.id]
+    assert [item["article_id"] for item in result["skipped"] if item["needs_source_review"]] == [headline_only.id]
+    assert len(client_fake.created) == 1
+
+
+def test_receipt_retries_exact_reviewed_summary_and_url(db, headline_only, client_fake):
+    requests = []
+
+    def uncertain(payload, operation_id):
+        requests.append((payload, operation_id))
+        if len(requests) == 1:
+            raise ShortsError("timeout", 502)
+        return {"project_id": "same-review"}
+
+    client_fake.create_news_short = uncertain
+    row = svc.create_from_article(db, headline_only.id, client_fake,
+                                  source_revision=story_revision(headline_only),
+                                  source_review=(SOURCE_REVIEW["summary"], SOURCE_REVIEW["publisher_url"], True))
+    assert row.status == "creating" and row.creation_request["source_url"] == SOURCE_REVIEW["publisher_url"]
+    headline_only.summary = "New feed content, not the reviewed summary."
+    db.commit()
+    svc.retry(db, row, client_fake)
+    assert requests[0] == requests[1]
+    assert row.description == SOURCE_REVIEW["summary"].replace("\n", " ") and row.creation_request is None
+
+
+def test_stale_snapshot_cannot_mix_new_headline_with_old_review(api_client, db, headline_only, client_fake):
+    detail = api_client.get(f"/api/v2/news/articles/{headline_only.id}").json()["article"]
+    revision = detail["shorts_source_revision"]
+    assert len(revision) == 64
+    headline_only.title = "Corrected headline"
+    db.commit()
+    r = api_client.post("/api/v2/shorts/from-news", json={"article_id": headline_only.id,
+                        "source_revision": revision, "source_review": SOURCE_REVIEW})
+    assert r.status_code == 412 and "story changed" in r.json()["detail"]
+    assert not db.query(ShortsProjectRow).count() and not client_fake.created
+
+
+def test_review_requires_snapshot_and_explicit_same_publisher_confirmation(api_client, db, headline_only, client_fake):
+    for opts in ({"source_review": SOURCE_REVIEW},
+                 {"source_review": {**SOURCE_REVIEW, "publisher_confirmed": False},
+                  "source_revision": story_revision(headline_only)},
+                 {"source_review": {**SOURCE_REVIEW, "publisher_confirmed": "true"},
+                  "source_revision": story_revision(headline_only)}):
+        r = api_client.post("/api/v2/shorts/from-news", json={"article_id": headline_only.id, **opts})
+        assert r.status_code == 422
+    assert not db.query(ShortsProjectRow).count() and not client_fake.created
+
+
+def test_confirmed_review_cannot_swap_the_known_publisher(api_client, db, headline_only, client_fake):
+    headline_only.url = "https://www.observer.example/articles/bird-count"
+    db.commit()
+    r = api_client.post("/api/v2/shorts/from-news", json={"article_id": headline_only.id,
+                        "source_revision": story_revision(headline_only),
+                        "source_review": {**SOURCE_REVIEW, "publisher_url": "https://different.example/bird-count"}})
+    assert r.status_code == 422 and "same publisher" in r.json()["detail"]
+    assert not db.query(ShortsProjectRow).count() and not client_fake.created
+
+
+def test_existing_short_recovery_is_local_private_and_does_not_sync(api_client, db, headline_only, client_fake, monkeypatch):
+    def fail(*args, **kwargs):
+        pytest.fail("read-only recovery and capability must not reach the peer")
+    monkeypatch.setattr(client_fake, "state", fail)
+    monkeypatch.setattr(client_fake, "require_creation_protocol", fail)
+    monkeypatch.setattr(client_fake, "creation_receipt", fail, raising=False)
+    assert api_client.get("/api/v2/shorts/capabilities").json() == {"configured": True}
+    path = f"/api/v2/shorts/from-news/{headline_only.id}/existing"
+    assert api_client.get(path).json() == {"project": None}
+    row = ShortsProjectRow(article_id=headline_only.id, title="Existing Short", status="creating")
+    db.add(row)
+    db.commit()
+    response = api_client.get(path)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    assert response.json() == {"project": {"id": row.id, "status": "creating"}}
+    row.status = "removed"
+    db.commit()
+    assert api_client.get(path).json() == {"project": None}
+    api_client.cookies.clear()
+    assert api_client.get(path).status_code == 401
+    assert api_client.get("/api/v2/shorts/capabilities").status_code == 401
+
+
+def test_existing_short_prefers_active_duplicate_over_newer_terminal(api_client, db, headline_only, client_fake):
+    active = ShortsProjectRow(article_id=headline_only.id, title="Active older Short", status="creating")
+    newer = ShortsProjectRow(article_id=headline_only.id, title="Newer failed Short", status="failed")
+    removed = ShortsProjectRow(article_id=headline_only.id, title="Newest removed Short", status="removed")
+    db.add_all([active, newer, removed])
+    db.commit()
+    assert active.id < newer.id < removed.id
+    endpoint = f"/api/v2/shorts/from-news/{headline_only.id}/existing"
+    conflict = api_client.post("/api/v2/shorts/from-news", json={"article_id": headline_only.id})
+    assert conflict.status_code == 409 and f"project {active.id}" in conflict.json()["detail"]
+    assert api_client.get(endpoint).json()["project"] == {"id": active.id, "status": "creating"}
+    active.status = "done"
+    db.commit()
+    assert api_client.get(endpoint).json()["project"] == {"id": newer.id, "status": "failed"}
+    assert not client_fake.created
+
+
+def test_managed_chat_uses_only_the_linked_peer_project(api_client, article, client_fake, monkeypatch):
+    remote_hits = []
+    def chat(pid):
+        remote_hits.append(pid)
+        return {'queued': 0, 'running': 0, 'older_messages': False,
+                'messages': [{'id': 1,'role':'assistant','kind':'text','text':'Draft help'}]}
+    monkeypatch.setattr(client_fake, 'managed_chat', chat, raising=False)
+    project = api_client.post('/api/v2/shorts/from-news', json={'article_id': article.id}).json()['project']
+    url = f"/api/v2/shorts/{project['id']}/chat"
+    response = api_client.get(url)
+    assert response.status_code == 200
+    assert response.headers['cache-control'] == 'no-store'
+    assert response.json()['messages'][0]['text'] == 'Draft help'
+    assert remote_hits == [project['remote_project_id']]
+    assert api_client.get('/api/v2/shorts/99999/chat').status_code == 404
+    api_client.cookies.clear()
+    assert api_client.get(url).status_code == 401
+    assert remote_hits == [project['remote_project_id']]
+
+
+def test_parity_render_downloads_are_named_allowlisted_and_exactly_versioned(api_client, article, client_fake, monkeypatch):
+    import httpx
+    pid = api_client.post('/api/v2/shorts/from-news', json={'article_id':article.id}).json()['project']['id']
+    calls = []
+    def file(remote_id, kind, version):
+        calls.append((remote_id, kind, version))
+        return httpx.Response(200, content=b'one caption')
+    monkeypatch.setattr(client_fake, 'render_file', file, raising=False)
+    client_fake.remote.update(output_version='abc123def456', outputs={'final.mp4': True, 'captions.srt': True})
+    detail = api_client.get(f'/api/v2/shorts/{pid}').json()
+    links = detail['links']
+    target = links['captions']
+    assert 'metadata' not in links and 'report' not in links
+    assert api_client.get(target.split('?')[0]).status_code == 422
+    assert api_client.get(target.replace('captions', 'unapproved')).status_code == 404
+    response = api_client.get(target)
+    assert response.content == b'one caption'
+    assert response.headers['content-disposition'] == 'attachment; filename="captions.srt"'
+    assert response.headers['x-content-type-options'] == 'nosniff'
+    assert calls == [('remote-1','captions','abc123def456')]
+
+
+def test_paired_engine_visual_hold_and_explicit_second_retry(db, monkeypatch):
+    """Opt-in: real Trending client + API and real engine API + queue. Only image I/O is doubled."""
+    import json
+    import os
+    import subprocess
+    from pathlib import Path
+
+    import httpx
+
+    from app.db.models import ShortsProjectRow
+    from app.factory import create_app
+    from app.shorts import client as client_mod
+
+    engine_dir, engine_python, script = (os.getenv(key) for key in (
+        "PAIRED_SHORTS_ENGINE_DIR", "PAIRED_SHORTS_ENGINE_PYTHON", "PAIRED_SHORTS_ENGINE_RUNNER"))
+    if not all((engine_dir, engine_python, script)):
+        pytest.skip("set PAIRED_SHORTS_ENGINE_DIR, PAIRED_SHORTS_ENGINE_PYTHON and PAIRED_SHORTS_ENGINE_RUNNER")
+    with subprocess.Popen([engine_python, str(Path(script).resolve())], cwd=engine_dir,
+                          env={**os.environ, "PYTHONPATH": engine_dir}, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as engine:
+        try:
+            pid = json.loads(engine.stdout.readline())["pid"]
+            calls = []
+
+            def through_engine(request):
+                calls.append((request.method, request.url.path))
+                engine.stdin.write(json.dumps({"method": request.method, "path": request.url.raw_path.decode(),
+                                              "headers": dict(request.headers),
+                                              "content": request.content.decode()}) + "\n")
+                engine.stdin.flush()
+                envelope = json.loads(engine.stdout.readline())
+                return httpx.Response(envelope["status"], json=envelope["response"])
+
+            from app.shorts.client import ShortsClient
+            paired = ShortsClient("http://engine.invalid", token="test-integration-token-0123456789abcdef", transport=httpx.MockTransport(through_engine))
+            # The same throwaway bearer used by the engine's integration tests.
+            assert paired.configured()
+            monkeypatch.setattr(client_mod, "_client", paired)
+            for name, value in {"SHORTS_SYNC_ENABLED": "false", "SHORTS_STUDIO_ENABLED": "true",
+                                "SHORTS_API_TOKEN": "fixture", "AUTH_USERNAME": "admin",
+                                "AUTH_PASSWORD": "test-password"}.items():
+                monkeypatch.setenv(name, value)
+            row = ShortsProjectRow(remote_project_id=pid, title="Fixture", status="ready")
+            db.add(row)
+            db.commit()
+            with TestClient(create_app(start_scheduler=False)) as trending:
+                assert trending.post("/api/auth/login", json={"username": "admin", "password": "test-password"}).status_code == 200
+                route = f"/api/v2/shorts/{row.id}"
+                before = trending.get(route).json()["remote"]
+                revision = before["draft_revision"]
+                image = before["illustration_reviews"]["s02"]
+                edit = {"kind": "visual", "scene_id": "s02", "draft_revision": revision}
+                assert trending.post(route + "/draft", json=edit).status_code == 202
+                held = trending.get(route).json()
+                assert held["remote"]["job"]["hold"] == {"code": "image_capacity_visual", "scene_id": "s02"}
+                assert held["project"]["status"] == "ready" and held["project"]["error"] == svc.IMAGE_RETRY_HELD
+                assert held["remote"]["draft_revision"] == revision
+                assert held["remote"]["illustration_reviews"]["s02"] == image
+                assert held["remote"]["scenes"][0]["can_regenerate"] is True
+                assert trending.post(route + "/draft", json=edit).status_code == 202
+                ready = trending.get(route).json()
+                assert ready["project"]["status"] == "ready" and not ready["project"]["error"]
+                assert "hold" not in ready["remote"]["job"]
+                new = ready["remote"]["illustration_reviews"]["s02"]
+                assert new["asset_sha256"] != image["asset_sha256"] and new["decision"] == "pending"
+                assert [path for method, path in calls if method == "POST"] == [f"/api/integrate/v3/projects/{pid}/draft"] * 2
+        finally:
+            engine.stdin.close()
+            engine.wait(timeout=10)

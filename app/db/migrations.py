@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Callable, List, Tuple
 
-from sqlalchemy import Column, DateTime, Integer, text
+from sqlalchemy import Column, DateTime, Integer, inspect, text
 from sqlalchemy.engine import Engine
 
 from app.core.logging import logger
@@ -63,6 +63,21 @@ def _v8_traffic(engine: Engine) -> None:
     Base.metadata.create_all(bind=engine)
 
 
+def _v9_shorts_studio(engine: Engine) -> None:
+    """Additive: shorts_projects linkage table (create_all skips tables that already exist)."""
+    import app.db.models  # noqa: F401
+    Base.metadata.create_all(bind=engine)
+
+
+def _v10_shorts_creation_receipts(engine: Engine) -> None:
+    columns = {c["name"] for c in inspect(engine).get_columns("shorts_projects")}
+    with engine.begin() as conn:
+        if "creation_key" not in columns:
+            conn.execute(text("ALTER TABLE shorts_projects ADD COLUMN creation_key VARCHAR(36)"))
+        if "creation_request" not in columns:
+            conn.execute(text("ALTER TABLE shorts_projects ADD COLUMN creation_request JSON"))
+
+
 MIGRATIONS: List[Tuple[int, Callable[[Engine], None]]] = [
     (1, _v1_initial),
     (2, _v2_instagram),
@@ -72,6 +87,8 @@ MIGRATIONS: List[Tuple[int, Callable[[Engine], None]]] = [
     (6, _v6_watchlist_uec),
     (7, _v7_trading_posts),
     (8, _v8_traffic),
+    (9, _v9_shorts_studio),
+    (10, _v10_shorts_creation_receipts),
 ]
 
 

@@ -11,9 +11,20 @@ const router = createRouter({
     { path: '/ask', name: 'ask', component: () => import('./views/AskView.vue') },
     { path: '/compare', name: 'compare', component: () => import('./views/CompareView.vue') },
     { path: '/news', name: 'news', component: () => import('./views/NewsView.vue') },
+    { path: '/news/articles/:id', name: 'news-article', component: () => import('./views/NewsArticleView.vue') },
     { path: '/titles', name: 'titles', component: () => import('./views/TitlesView.vue') },
     { path: '/instagram', name: 'instagram', component: () => import('./views/InstagramView.vue') },
     { path: '/trading', name: 'trading', component: () => import('./views/TradingView.vue') },
+    {
+      path: '/shorts',
+      component: () => import('./views/shorts/ShortsLayout.vue'),
+      children: [
+        { path: '', redirect: { name: 'shorts-projects' } },
+        { path: 'projects', name: 'shorts-projects', component: () => import('./views/shorts/ProjectsView.vue') },
+        { path: 'create', name: 'shorts-create', component: () => import('./views/shorts/CreateView.vue') },
+        { path: 'projects/:id', name: 'shorts-detail', component: () => import('./views/shorts/ProjectDetailView.vue') },
+      ],
+    },
     {
       path: '/traffic',
       component: () => import('./views/traffic/TrafficLayout.vue'),

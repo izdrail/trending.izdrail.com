@@ -1,6 +1,7 @@
 """Single-user session login. Credentials come from the environment, never the repo:
 AUTH_USERNAME, AUTH_PASSWORD (both required to enable), optional AUTH_SECRET (cookie signing key) and
-AUTH_SESSION_HOURS (default 168 = 7 days). With neither username nor password set, auth is off and a warning is logged.
+AUTH_SESSION_HOURS (default 168 = 7 days), and AUTH_COOKIE_SECURE (set true on HTTPS deployments).
+With neither username nor password set, auth is off and a warning is logged.
 If only one is set the app is locked (nobody can log in) rather than silently open."""
 from __future__ import annotations
 
@@ -101,7 +102,12 @@ def _locked(ip: str, now: float) -> bool:
 
 
 def _secure(request: Request) -> bool:
-    return request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    # Production TLS may terminate before this process. Its explicit Secure setting does not
+    # depend on any forwarded header. The ASGI scheme already includes any server-trusted proxy info.
+    setting = _env("AUTH_COOKIE_SECURE").strip().lower()
+    if setting not in ("", "false", "0", "no", "off", "auto"):
+        return True  # fail secure even on an invalid production setting
+    return request.url.scheme == "https"
 
 
 def is_authenticated(request: Request) -> bool:
@@ -136,9 +142,9 @@ def login(body: Login, request: Request):
 
 
 @router.post("/logout")
-def logout():
+def logout(request: Request):
     resp = JSONResponse({"authenticated": False})
-    resp.delete_cookie(COOKIE, path="/")
+    resp.delete_cookie(COOKIE, path="/", httponly=True, secure=_secure(request), samesite="lax")
     return resp
 
 
@@ -159,11 +165,17 @@ def register(app: FastAPI) -> None:
     @app.middleware("http")
     async def require_login(request: Request, call_next):
         path = request.url.path
+        private_studio = path == "/api/v2/shorts" or path.startswith("/api/v2/shorts/")
         if (not configured()) or path in OPEN_EXACT or path.startswith(OPEN_PREFIXES) or is_authenticated(request):
-            return await call_next(request)
+            response = await call_next(request)
+            if private_studio:
+                response.headers["Cache-Control"] = "no-store"
+                response.headers["X-Content-Type-Options"] = "nosniff"
+            return response
         first = path.lstrip("/").split("/", 1)[0]
         if first in ("api", "static", "openapi.json") or request.method != "GET":
-            return JSONResponse(status_code=401, content={"error": "Authentication required"})
+            return JSONResponse(status_code=401, content={"error": "Authentication required"},
+                                headers={"Cache-Control": "no-store"} if private_studio else None)
         if first in ("docs", "redoc"):
             return RedirectResponse("/login")
         return await call_next(request)  # SPA shell and client routes carry no data; the SPA shows the login screen

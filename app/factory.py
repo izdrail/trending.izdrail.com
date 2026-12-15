@@ -36,7 +36,14 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
         from app.traffic.scheduler import TrafficScheduler
         app.state.traffic_scheduler = TrafficScheduler(SessionLocal)
         app.state.traffic_scheduler.start()
+        from app.shorts.client import enabled as shorts_enabled
+        from app.shorts.sync import ShortsSync
+        shorts_enabled()  # warm process credential state only when explicitly enabled; no request to Shorts
+        app.state.shorts_sync = ShortsSync(SessionLocal)
+        app.state.shorts_sync.start()
         yield
+        if getattr(app.state, "shorts_sync", None):
+            await app.state.shorts_sync.stop()
         if getattr(app.state, "traffic_scheduler", None):
             await app.state.traffic_scheduler.stop()
         for t in ("trading_collector", "trading_scraper"):
@@ -76,6 +83,8 @@ def create_app(start_scheduler: bool = None) -> FastAPI:
     app.include_router(traffic_router)
     from app.api.routers import instagram as instagram_router
     app.include_router(instagram_router.router)
+    from app.shorts.router import router as shorts_router
+    app.include_router(shorts_router)
     from app import spa
     spa.register(app)  # last: catch-all must not shadow API routes
     return app

@@ -9,6 +9,11 @@ const router = useRouter();
 const auth = useAuthStore();
 async function signOut() { await auth.logout(); await router.push({ name: 'login' }); }
 
+function navActive(name: string) {
+  return route.name === name || (name === 'news' && route.name === 'news-article');
+}
+
+const SHORTS_NAV_ITEM = { name: 'shorts-projects', label: 'Shorts Studio', icon: 'M9 4h6v16H9zM4 8v8M20 8v8M15 10l4 2-4 2v-4z' };
 const NAV = [
   { name: 'dashboard', label: 'Dashboard', icon: 'M3 12l9-9 9 9M5 10v10h14V10' },
   { name: 'ask', label: 'Ask AI', icon: 'M8 10h8M8 14h5M21 12a9 9 0 11-4.2-7.6L21 3v6' },
@@ -16,9 +21,11 @@ const NAV = [
   { name: 'instagram', label: 'Instagram', icon: 'M4 8h3l2-3h6l2 3h3v11H4V8zM12 15.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM17.5 10.5h.01' },
   { name: 'news', label: 'News', icon: 'M5 4h11a2 2 0 012 2v13H7a2 2 0 01-2-2V4zM18 8h2v9a2 2 0 01-2 2M8 8h6M8 12h6M8 16h4' },
   { name: 'trading', label: 'Trading', icon: 'M3 17l6-6 4 4 8-8M3 21h18' },
+  SHORTS_NAV_ITEM,
   { name: 'traffic-overview', label: 'Traffic', icon: 'M3 17l6-6 4 4 8-8M15 7h6v6' },
   { name: 'titles', label: 'Titles', icon: 'M4 6h16M4 12h16M4 18h10' },
 ];
+const MOBILE_NAV = [SHORTS_NAV_ITEM, ...NAV.filter(item => item !== SHORTS_NAV_ITEM)];
 </script>
 
 <template>
@@ -31,7 +38,7 @@ const NAV = [
       </div>
       <nav class="mt-4 space-y-1 flex-1">
         <router-link v-for="item in NAV" :key="item.name" :to="{ name: item.name }" class="nav-link"
-          :class="{ active: route.name === item.name }">
+          :class="{ active: navActive(item.name) }">
           <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" :d="item.icon" />
           </svg>
@@ -62,14 +69,14 @@ const NAV = [
       <header class="lg:hidden flex items-center justify-between gap-2 p-4 border-b border-white/10">
         <router-link :to="{ name: 'dashboard' }" class="text-lg font-black shrink-0"><span class="gradient-text">Trending</span></router-link>
         <nav class="flex gap-1 overflow-x-auto" aria-label="Mobile navigation">
-          <router-link v-for="item in NAV" :key="item.name" :to="{ name: item.name }"
+          <router-link v-for="item in MOBILE_NAV" :key="item.name" :to="{ name: item.name }"
             class="px-2 py-1 text-xs font-bold rounded-lg whitespace-nowrap"
-            :class="route.name === item.name ? 'bg-payflo-purple/30 text-white' : 'text-white/50'">
+            :class="navActive(item.name) ? 'bg-payflo-purple/30 text-white' : 'text-white/50'">
             {{ item.label }}
           </router-link>
         </nav>
       </header>
-      <FilterBar />
+      <FilterBar v-if="!['news-article', 'shorts-detail', 'shorts-create'].includes(String(route.name))" />
       <main class="p-4 md:p-6 max-w-[1400px] mx-auto">
         <router-view />
       </main>

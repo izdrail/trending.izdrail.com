@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api, qs } from '../api/client';
+import { shortsApi } from '../api/shorts';
 import EmptyState from '../components/EmptyState.vue';
 
 interface TitleItem {
@@ -35,6 +36,7 @@ const total = ref(0);
 const sources = ref<SourceCount[]>([]);
 const categories = ref<CategoryCount[]>([]);
 const source = ref('');
+const shortsEnabled = ref(false);
 const category = ref('');
 const q = ref('');
 const sort = ref<SortKey>('published');
@@ -117,6 +119,7 @@ watch([q, source, category], () => {
 
 onMounted(() => {
   load();
+  void shortsApi.capabilities().then(({ configured }) => { shortsEnabled.value = configured; }).catch(() => {});
   api.get<SourcesResponse>('/api/v2/news/titles/sources')
     .then((res) => { sources.value = res.data; })
     .catch(() => { /* filter keeps the "all sources" option only */ });
@@ -173,6 +176,9 @@ function fmt(iso: string | null): string {
             <td class="td">
               <a :href="item.url" target="_blank" rel="noopener"
                  class="hover:text-payflo-pink transition-colors">{{ item.title }}</a>
+              <router-link v-if="shortsEnabled" class="ml-2 text-xs text-payflo-pink hover:underline whitespace-nowrap"
+                :to="{ name: 'news-article', params: { id: item.id }, query: { from: 'titles' }, hash: '#shorts-source' }"
+                :aria-label="`Create Short from ${item.title}`">Create Short</router-link>
             </td>
             <td class="td text-white/70">{{ item.source }}</td>
             <td class="td text-white/70">{{ item.category }}</td>

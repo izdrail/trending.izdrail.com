@@ -2,7 +2,7 @@
 from datetime import datetime
 
 from sqlalchemy import (JSON, Column, DateTime, Float, ForeignKey, Index, Integer, String, Text,
-                        UniqueConstraint)
+                        UniqueConstraint, text)
 
 from app.db.session import Base
 
@@ -84,6 +84,36 @@ class ArticleRow(Base):
     cluster_key = Column(String(64), index=True)
     fetched_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     extra = Column(JSON)
+
+
+class ShortsProjectRow(Base):
+    """Link between a Trending news article (or a manual brief) and a project in the Shorts app.
+    The Shorts app owns generation; this row preserves the news relationship and mirrors status."""
+    __tablename__ = "shorts_projects"
+    id = Column(Integer, primary_key=True)
+    article_id = Column(Integer, ForeignKey("articles.id"), index=True)  # NULL for manual shorts
+    remote_project_id = Column(String(64), unique=True, index=True)  # NULL until the Shorts app answers
+    creation_key = Column(String(36))
+    creation_request = Column(JSON)  # cleared once the remote creation receipt is persisted
+    title = Column(Text, nullable=False)
+    headline = Column(Text)
+    description = Column(Text)
+    source_url = Column(String(1000))
+    source_name = Column(String(200))
+    published_at = Column(String(40))
+    voice = Column(String(120), default="")
+    status = Column(String(20), nullable=False, default="queued", index=True)
+    stage = Column(String(20), default="")
+    progress = Column(Float, default=0)
+    has_video = Column(Integer, default=0)
+    error = Column(Text, default="")
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    __table_args__ = (
+        # one active short per article (race-safe duplicate prevention); failed/cancelled frees the slot
+        Index("uq_shorts_active_article", "article_id", unique=True,
+              sqlite_where=text("article_id IS NOT NULL AND status IN ('creating','queued','preparing','ready','rendering')")),
+    )
 
 
 class QuestionRow(Base):
