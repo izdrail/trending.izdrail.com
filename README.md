@@ -54,6 +54,12 @@ A pending project can be reopened and retried with its original operation key. B
 export are authenticated, streamed from the same completed output version, and limited to 256 MiB.
 Only a confirmed upstream removal marks a linked row Removed; no replacement is created automatically.
 
+The full workspace requires the matching managed Shorts engine for persisted chat history,
+expanded draft controls and capacity-held same-scene retry. A verified older editorial v3 peer
+still accepts draft instructions, but Trending labels chat history as unavailable. Authentication,
+network and project lookup errors do not enable that send-only mode. With an older peer the
+legacy illustration regeneration and review rules still apply.
+
 ```bash
 # Create a Short from a stored news article (and a batch variant)
 curl -b trending_session=... -X POST .../api/v2/shorts/from-news \

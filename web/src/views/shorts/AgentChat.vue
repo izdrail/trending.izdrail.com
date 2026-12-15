@@ -12,6 +12,8 @@ const loading = ref(false);
 const sending = ref(false);
 const readError = ref('');
 const sendError = ref('');
+const legacySent = ref(false);
+const legacy = computed(() => chat.value?.legacy === true);
 const pending = computed(() => (chat.value?.queued ?? 0) + (chat.value?.running ?? 0));
 let stopped = false;
 let request = 0;
@@ -22,7 +24,17 @@ async function load() {
   loading.value = true;
   try {
     const next = await shortsApi.chat(props.id);
-    if (!stopped && current === request) { chat.value = next; readError.value = ''; }
+    if (!stopped && current === request) {
+      if (next.legacy && chat.value && !chat.value.legacy) {
+        // An unexpected change during a native session must not discard saved history or
+        // turn a read failure into authority to use another send path.
+        readError.value = 'Chat history is unavailable. The messages shown are from the last successful read.';
+        return;
+      }
+      chat.value = next;
+      if (!next.legacy) legacySent.value = false;
+      readError.value = '';
+    }
   } catch (e) {
     if (!stopped && current === request) readError.value = e instanceof Error ? e.message : 'Could not load the project chat.';
   } finally {
@@ -38,21 +50,24 @@ async function send() {
   if (props.disabled || sending.value || readError.value || !chat.value || !text) return;
   sending.value = true;
   sendError.value = '';
+  legacySent.value = false;
+  const sentInLegacyMode = legacy.value;
   try {
     await shortsApi.message(props.id, text);
     if (stopped) return;
     message.value = '';
     emit('changed');
-    await load();
+    if (sentInLegacyMode) legacySent.value = true;
+    else await load();
   } catch (e) {
     if (!stopped) sendError.value = e instanceof Error ? e.message : 'Could not send the message.';
   } finally { if (!stopped) sending.value = false; }
 }
 onMounted(() => {
   void load();
-  timer = setInterval(() => { if (!loading.value && (props.active || pending.value > 0)) void load(); }, 4000);
+  timer = setInterval(() => { if (!legacy.value && !loading.value && (props.active || pending.value > 0)) void load(); }, 4000);
 });
-watch(() => props.jobKey, () => { if (!sending.value) void load(); });
+watch(() => props.jobKey, () => { if (!legacy.value && !sending.value) void load(); });
 onUnmounted(() => { stopped = true; if (timer) clearInterval(timer); });
 </script>
 
@@ -74,9 +89,10 @@ onUnmounted(() => { stopped = true; if (timer) clearInterval(timer); });
     <p v-if="readError" role="alert" class="text-sm text-rose-300">{{ readError }}</p>
     <p v-else-if="loading && !chat" role="status" class="text-sm text-white/65">Loading chat…</p>
     <template v-if="chat">
+      <p v-if="legacy" class="text-xs text-white/65">This Shorts engine does not show chat history. You can still send draft instructions.</p>
       <p v-if="chat.older_messages" class="text-xs text-white/60">Showing the latest 60 messages.</p>
-      <p v-if="!chat.messages.length" class="text-sm text-white/60">No messages for this Short yet.</p>
-      <ol v-else class="max-h-64 sm:max-h-96 space-y-2 overflow-y-auto" role="log" aria-label="Project chat messages" aria-relevant="additions">
+      <p v-if="!legacy && !chat.messages.length" class="text-sm text-white/60">No messages for this Short yet.</p>
+      <ol v-if="chat.messages.length" class="max-h-64 sm:max-h-96 space-y-2 overflow-y-auto" role="log" aria-label="Project chat messages" aria-relevant="additions">
         <li v-for="item in chat.messages" :key="item.id" class="rounded-lg border border-white/15 p-3" :class="item.role === 'user' ? 'bg-white/5' : ''">
           <p class="text-xs font-semibold">{{ item.role === 'user' ? 'You' : 'Shorts agent' }}</p>
           <p class="whitespace-pre-wrap break-words text-sm" :class="item.kind === 'error' ? 'text-rose-200' : 'text-white/85'">{{ item.text }}</p>
@@ -88,7 +104,8 @@ onUnmounted(() => { stopped = true; if (timer) clearInterval(timer); });
         <textarea id="shorts-agent-message" ref="input" v-model="message" class="input w-full min-w-0" rows="2" maxlength="20000"
           placeholder="Make it shorter, change the voice, or rewrite scene 2…" :disabled="sending || disabled" @keydown="handleEnter" />
         <p v-if="sendError" role="alert" class="text-sm text-rose-300">{{ sendError }}</p>
-        <button type="submit" class="btn btn-primary" :disabled="sending || disabled || !!readError || !message.trim()">{{ sending ? 'Sending…' : 'Send' }}</button>
+        <p v-if="legacySent" role="status" class="text-sm text-emerald-200">Draft instruction sent.</p>
+        <button type="submit" class="btn btn-primary disabled:opacity-50" :disabled="sending || disabled || !!readError || !message.trim()">{{ sending ? 'Sending…' : 'Send' }}</button>
       </form>
       <div class="flex flex-wrap gap-2" aria-label="Chat suggestions">
         <button type="button" class="btn text-xs px-2 py-1" :disabled="sending || disabled" @click="fill('make it shorter')">Make it shorter</button>

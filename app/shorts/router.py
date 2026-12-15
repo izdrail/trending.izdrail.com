@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.core import auth
 from app.db.session import get_db
 from app.shorts import service as svc
-from app.shorts.client import MAX_MEDIA_BYTES, ShortsClient, ShortsError, enabled, get_client
+from app.shorts.client import MAX_MEDIA_BYTES, ShortsChatHistoryMissing, ShortsClient, ShortsError, enabled, get_client
 from app.shorts.news_source import SUMMARY_LIMIT, URL_LIMIT
 
 PRIVATE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
@@ -230,7 +230,14 @@ def managed_chat(project_id: int, response: Response, db: Session = Depends(get_
         svc.require_not_removed(row)
         if not row.remote_project_id:
             raise svc.ShortsServiceError("This project's chat is not ready yet", 409)
-        data = client.managed_chat(row.remote_project_id)
+        try:
+            data = client.managed_chat(row.remote_project_id)
+        except ShortsChatHistoryMissing:
+            # A verified old v3 peer can still accept the original draft-only messages route.
+            # Never use the send-only mode for a missing project, auth error, outage or new peer.
+            if not client.legacy_chat_available(row.remote_project_id):
+                raise HTTPException(503, "Project chat history is unavailable on the paired Shorts service") from None
+            data = {"legacy": True, "messages": [], "queued": 0, "running": 0, "older_messages": False}
     except ShortsError as exc:
         if row and exc.status_code == 410:
             svc.mark_removed(db, row)

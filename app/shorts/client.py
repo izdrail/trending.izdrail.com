@@ -39,6 +39,10 @@ class ShortsProtocolError(ShortsError):
     pass
 
 
+class ShortsChatHistoryMissing(ShortsError):
+    """Exact FastAPI route-missing response, not a project lookup or transport error."""
+
+
 def enabled(env: Optional[dict] = None) -> bool:
     e = env if env is not None else os.environ
     return requested(e) and bool(resolve_token(e))
@@ -166,14 +170,25 @@ class ShortsClient:
     def managed_chat(self, pid: str) -> dict:
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", pid or ""):
             raise ShortsError("No project chat is available", 404)
-        response = self._request("GET", f"/api/integrate/projects/{pid}/chat")
+        response = self._request("GET", f"/api/integrate/projects/{pid}/chat", ok_extra=(404,))
         try:
             payload = response.json()
+            if response.status_code == 404:
+                if payload == {"detail": "Not Found"}:
+                    raise ShortsChatHistoryMissing("Chat history route is not available", 404)
+                raise ShortsError("Project chat is unavailable", 404)
             if not isinstance(payload, dict) or not isinstance(payload.get("messages"), list):
                 raise ValueError("invalid chat response")
+            payload.pop("legacy", None)  # only the local adapter may select send-only mode
             return payload
         except ValueError:
             raise ShortsError("The Shorts app returned an invalid chat response", 502) from None
+
+    def legacy_chat_available(self, pid: str) -> bool:
+        state = self.state(pid)
+        return (isinstance(state, dict) and state.get("id") == pid and state.get("protocol_version") == 3
+                and isinstance(state.get("editorial_review_required"), bool)
+                and "project_controls_version" not in state)
 
     def generation_history(self, pid: str) -> dict:
         return self._request("GET", f"/api/integrate/projects/{pid}/history").json()

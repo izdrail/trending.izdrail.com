@@ -831,3 +831,97 @@ def test_paired_engine_visual_hold_and_explicit_second_retry(db, monkeypatch):
         finally:
             engine.stdin.close()
             engine.wait(timeout=10)
+
+
+@pytest.mark.parametrize("mode", ["legacy", "native"])
+def test_chat_exact_engine_modes_preserve_single_draft_message(api_client, db, monkeypatch, mode):
+    import json
+    import os
+    import subprocess
+    import httpx
+    from app.db.models import ShortsProjectRow
+    from app.shorts import client as client_mod
+    from app.shorts.client import ShortsClient
+
+    worktree = os.getenv(f"CHAT_COMPAT_{mode.upper()}_ENGINE")
+    python, runner = os.getenv("CHAT_COMPAT_ENGINE_PYTHON"), os.getenv("CHAT_COMPAT_ENGINE_RUNNER")
+    if not all((worktree, python, runner)):
+        pytest.skip("exact engine checkout/interpreter and chat bridge not configured")
+    with subprocess.Popen([python, runner], cwd=worktree, env={**os.environ, "PYTHONPATH": worktree},
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as engine:
+        try:
+            pid = json.loads(engine.stdout.readline())["pid"]
+            calls = []
+            def through_engine(req):
+                item = {"method": req.method, "path": req.url.raw_path.decode(), "headers": dict(req.headers),
+                        "content": req.content.decode()}
+                engine.stdin.write(json.dumps(item) + "\n")
+                engine.stdin.flush()
+                outcome = json.loads(engine.stdout.readline())
+                calls.append((item, outcome))
+                assert outcome["jobs"] == 0
+                return httpx.Response(outcome["status"], json=outcome["data"])
+
+            peer = ShortsClient("http://engine.invalid", token="test-integration-token-0123456789abcdef",
+                                transport=httpx.MockTransport(through_engine))
+            monkeypatch.setattr(client_mod, "_client", peer)
+            row = ShortsProjectRow(remote_project_id=pid, title="Fixture", status="ready")
+            db.add(row)
+            db.commit()
+            route = f"/api/v2/shorts/{row.id}"
+            history = api_client.get(route + "/chat")
+            assert history.status_code == 200, history.text
+            assert history.json().get("legacy", False) == (mode == "legacy")
+            assert calls[0][1]["status"] == (404 if mode == "legacy" else 200)
+            if mode == "legacy":
+                assert calls[1][0]["path"].endswith("/state") and "project_controls_version" not in calls[1][1]["data"]
+            assert api_client.post(route + "/messages", json={"text": "status"}).status_code == 200
+            history = api_client.get(route + "/chat").json()
+            if mode == "native":
+                assert sum(item["role"] == "user" and item["text"] == "status" for item in history["messages"]) == 1
+            else:
+                assert history["legacy"] and history["messages"] == []
+            posts = [item for item, _ in calls if item["method"] == "POST"]
+            assert len(posts) == 1 and posts[0]["path"].endswith("/messages")
+            assert json.loads(posts[0]["content"]) == {"text": "status"}
+        finally:
+            engine.stdin.close()
+            engine.wait(timeout=10)
+
+
+@pytest.mark.parametrize("case", ["auth", "outage", "transport", "project404", "new_engine404", "wrong_id", "gone_state", "malformed"])
+def test_chat_failures_never_enable_legacy_send_only(api_client, db, monkeypatch, case):
+    import httpx
+    from app.db.models import ShortsProjectRow
+    from app.shorts import client as client_mod
+    from app.shorts.client import ShortsClient
+
+    pid = "exact-test-project"
+    paths = []
+    def upstream(req):
+        assert req.method == "GET"
+        paths.append(req.url.path)
+        if req.url.path.endswith("/chat"):
+            if case == "transport":
+                raise httpx.ReadTimeout("fixture disconnected", request=req)
+            if case == "malformed":
+                return httpx.Response(200, json={"messages": {}})
+            status = {"auth": 401, "outage": 503}.get(case, 404)
+            return httpx.Response(status, json={"detail": "No such project" if case == "project404" else "Not Found"})
+        assert req.url.path.endswith("/state")
+        if case == "gone_state":
+            return httpx.Response(404, json={"detail": "Project no longer exists"})
+        state = {"id": "wrong-project" if case == "wrong_id" else pid,
+                 "protocol_version": 3, "editorial_review_required": True}
+        if case == "new_engine404":
+            state["project_controls_version"] = 1
+        return httpx.Response(200, json=state)
+
+    monkeypatch.setattr(client_mod, "_client", ShortsClient("http://engine.invalid", token="fixture",
+                        transport=httpx.MockTransport(upstream)))
+    row = ShortsProjectRow(remote_project_id=pid, title="Fixture", status="ready")
+    db.add(row)
+    db.commit()
+    result = api_client.get(f"/api/v2/shorts/{row.id}/chat")
+    assert result.status_code != 200 and "legacy" not in result.json()
+    assert len(paths) == (2 if case in {"new_engine404", "wrong_id", "gone_state"} else 1)

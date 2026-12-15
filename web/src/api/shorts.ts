@@ -92,6 +92,7 @@ export interface HistoryJob {
 }
 
 export interface ProjectChat {
+  legacy?: true;
   messages: { id: number; role: 'user' | 'assistant'; kind: string; text: string }[];
   older_messages: boolean;
   queued: number;
