@@ -85,7 +85,7 @@ class ShortsClient:
             raise ShortsError("the Shorts app is unreachable", 502) from None
         if r.status_code in (301, 302, 303, 307, 308):
             raise ShortsError("the Shorts app answered with a redirect (refused)", 502)
-        if r.status_code == 409 and path.endswith(("/render", "/retry", "/reviewed-render", "/reviewed-retry", "/draft", "/review")):
+        if r.status_code == 409 and path.endswith(("/render", "/retry", "/reviewed-render", "/reviewed-retry", "/approved-render", "/approved-retry", "/draft", "/review", "/approval")):
             try:
                 detail = r.json().get("detail")
             except (ValueError, AttributeError):
@@ -94,6 +94,12 @@ class ShortsClient:
                 raise ShortsError("Draft changed. Reload and review it before generating.", 409)
             if detail == {"code": "visual_review_required"}:
                 raise ShortsError("Review the current news illustrations before rendering.", 409)
+            if detail == {"code": "draft_approval_required"}:
+                raise ShortsError("Approve the current news draft before rendering.", 409)
+            if detail == {"code": "draft_approval_busy"}:
+                raise ShortsError("Wait for the current draft work to finish before approving it.", 409)
+            if detail == {"code": "draft_approval_not_required"}:
+                raise ShortsError("This project does not require news draft approval.", 409)
         if r.status_code >= 400 and r.status_code not in ok_extra:
             raise ShortsError(f"the Shorts app refused the request ({r.status_code})", r.status_code)
         return r
@@ -113,19 +119,23 @@ class ShortsClient:
             pass
         raise ShortsError("The Shorts app returned an invalid creation receipt", 502)
 
-    def require_editorial_protocol(self) -> None:
+    def require_editorial_protocol(self) -> dict:
         try:
             capabilities = self._request("GET", "/api/integrate/capabilities").json()
             required = {"protocol_version": 3, "atomic_creation_receipts": 1,
                         "versioned_outputs": 1, "draft_revisions": 1, "editorial_review": 1}
             if not isinstance(capabilities, dict) or any(capabilities.get(k) != v for k, v in required.items()):
                 raise ShortsError("The Shorts app does not support the required editorial protocol", 502)
+            return capabilities
         except (ShortsError, ValueError):
             raise ShortsProtocolError("The Shorts app does not support the required editorial protocol or is unavailable", 502) from None
 
-    def _editorial_post(self, path: str, **options) -> httpx.Response:
-        """Use v3-only write paths even if the peer changes after a successful probe."""
-        self.require_editorial_protocol()
+    def _editorial_post(self, path: str, *, require_approval: bool = False, **options) -> httpx.Response:
+        """Use v3-only writes; old peers must not receive approval-dependent requests."""
+        capabilities = self.require_editorial_protocol()
+        marker = capabilities.get("draft_approval")
+        if require_approval and (type(marker) is not int or marker != 1):
+            raise ShortsProtocolError("News rendering requires a Shorts engine with draft approval support.", 503)
         return self._request("POST", "/api/integrate/v3" + path, **options)
 
     def require_creation_protocol(self) -> None:
@@ -199,11 +209,27 @@ class ShortsClient:
     def public_voices(self, pid: str) -> dict:
         return self._request("GET", f"/api/integrate/projects/{pid}/voices").json()
 
-    def render(self, pid: str, quality: str = "standard", *, draft_revision: str) -> None:
-        self._editorial_post(f"/projects/{pid}/render", json={"quality": quality, "draft_revision": draft_revision})
+    def approve_draft(self, pid: str, revision: str) -> dict:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", pid or ""):
+            raise ShortsError("No project draft is available", 404)
+        response = self._editorial_post(f"/projects/{pid}/approval", require_approval=True,
+                                        json={"draft_revision": revision})
+        try:
+            receipt = response.json()
+        except ValueError:
+            receipt = None
+        if receipt != {"approved_revision": revision}:
+            raise ShortsProtocolError("Shorts did not confirm approval of this draft revision.", 502)
+        return receipt
 
-    def retry(self, pid: str) -> None:
-        self._editorial_post(f"/projects/{pid}/retry")
+    def render(self, pid: str, quality: str = "standard", *, draft_revision: str, require_approval: bool = False) -> None:
+        route = "approved-render" if require_approval else "render"
+        self._editorial_post(f"/projects/{pid}/{route}", require_approval=require_approval,
+                             json={"quality": quality, "draft_revision": draft_revision})
+
+    def retry(self, pid: str, *, require_approval: bool = False) -> None:
+        route = "approved-retry" if require_approval else "retry"
+        self._editorial_post(f"/projects/{pid}/{route}", require_approval=require_approval)
 
     def cancel(self, pid: str) -> None:
         self._editorial_post(f"/projects/{pid}/cancel")

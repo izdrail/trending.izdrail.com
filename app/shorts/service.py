@@ -303,10 +303,23 @@ def post_message(db: Session, row: ShortsProjectRow, text: str, client: ShortsCl
     return state
 
 
+def approve_draft(db: Session, row: ShortsProjectRow, client: ShortsClient, revision: str) -> dict:
+    require_not_removed(row)
+    if not row.remote_project_id:
+        raise ShortsServiceError("Wait for the original project to be linked", 409)
+    try:
+        return client.approve_draft(row.remote_project_id, revision)
+    except ShortsError as exc:
+        if exc.status_code == 410:
+            mark_removed(db, row)
+        raise ShortsServiceError(str(exc), exc.status_code or 502) from exc
+
+
 def render(db: Session, row: ShortsProjectRow, client: ShortsClient, quality: str = "standard", *, draft_revision: str) -> None:
     require_not_removed(row)
     try:
-        client.render(row.remote_project_id, quality, draft_revision=draft_revision)
+        client.render(row.remote_project_id, quality, draft_revision=draft_revision,
+                      require_approval=row.article_id is not None or bool(row.source_url))
     except ShortsError as exc:
         if exc.status_code == 410:
             mark_removed(db, row)
@@ -321,7 +334,7 @@ def retry(db: Session, row: ShortsProjectRow, client: ShortsClient) -> None:
         submit_reserved(db, row, client)
         return
     try:
-        client.retry(row.remote_project_id)
+        client.retry(row.remote_project_id, require_approval=row.article_id is not None or bool(row.source_url))
     except ShortsError as exc:
         if exc.status_code == 410:
             mark_removed(db, row)

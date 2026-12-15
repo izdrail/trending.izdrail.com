@@ -105,6 +105,11 @@ class VisualReview(BaseModel):
     decision: str = Field(pattern="^(approved|subject_mismatch|suspect_lettering)$")
 
 
+class DraftApproval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    draft_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class RenderRequest(BaseModel):
     draft_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
     quality: str = Field("standard", pattern="^(draft|standard|high)$")
@@ -344,6 +349,17 @@ def edit_draft(project_id: int, body: DraftEdit, db: Session = Depends(get_db),
     except svc.ShortsServiceError as exc:
         raise _err(exc)
     return {"project": svc.to_dict(row)}
+
+
+@router.post("/{project_id}/approval")
+def approve_draft(project_id: int, body: DraftApproval, response: Response, db: Session = Depends(get_db),
+                  client: ShortsClient = Depends(shorts_client)):
+    response.headers.update(PRIVATE)
+    try:
+        row = svc.get_row(db, project_id)
+        return svc.approve_draft(db, row, client, body.draft_revision)
+    except svc.ShortsServiceError as exc:
+        raise _err(exc)
 
 
 @router.post("/{project_id}/render")

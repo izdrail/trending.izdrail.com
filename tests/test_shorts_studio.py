@@ -47,10 +47,10 @@ class FakeShortsClient:
     def state(self, pid):
         return self.remote
 
-    def render(self, pid, quality="standard", *, draft_revision):
+    def render(self, pid, quality="standard", *, draft_revision, require_approval=False):
         self.rendered.append((pid, quality, draft_revision))
 
-    def retry(self, pid):
+    def retry(self, pid, *, require_approval=False):
         self.retried.append(pid)
 
     def cancel(self, pid):
@@ -925,3 +925,104 @@ def test_chat_failures_never_enable_legacy_send_only(api_client, db, monkeypatch
     result = api_client.get(f"/api/v2/shorts/{row.id}/chat")
     assert result.status_code != 200 and "legacy" not in result.json()
     assert len(paths) == (2 if case in {"new_engine404", "wrong_id", "gone_state"} else 1)
+
+
+def test_approval_route_is_authenticated_bound_and_fails_closed_on_old_peer(api_client, db, article, monkeypatch):
+    import httpx
+    from app.shorts import client as client_mod
+    from app.shorts.client import ShortsClient
+    caps = {'protocol_version': 3, 'atomic_creation_receipts': 1, 'versioned_outputs': 1,
+            'draft_revisions': 1, 'editorial_review': 1}
+    revision = 'a' * 64
+    actions = []
+    response = {'approved_revision': revision}
+
+    def wire(req):
+        actions.append((req.method, req.url.path))
+        if req.method == 'GET':
+            return httpx.Response(200, json=caps)
+        if req.url.path.endswith('/approval'):
+            return httpx.Response(200, json=response)
+        return httpx.Response(404)
+
+    monkeypatch.setattr(client_mod, '_client', ShortsClient('http://fixture', token='fixture', transport=httpx.MockTransport(wire)))
+    row = ShortsProjectRow(remote_project_id='linked-id', article_id=article.id, title='Fixture', status='ready')
+    db.add(row)
+    db.commit()
+    path = f'/api/v2/shorts/{row.id}'
+    unauth = TestClient(api_client.app)
+    assert unauth.post(path+'/approval', json={'draft_revision': revision}).status_code == 401
+    assert api_client.post(path+'/approval', json={'draft_revision': revision, 'extra': True}).status_code == 422
+    assert not actions
+    for suffix in ('/approval', '/render', '/retry'):
+        assert api_client.post(path+suffix, json={'draft_revision': revision}).status_code == 503
+    assert actions == [('GET','/api/integrate/capabilities')]*3
+    caps['draft_approval'] = 1
+    actions.clear()
+    got = api_client.post(path+'/approval', json={'draft_revision': revision})
+    assert got.status_code == 200 and got.json() == response
+    assert got.headers['cache-control'] == 'no-store'
+    response['approved_revision'] = 'b'*64
+    assert api_client.post(path+'/approval', json={'draft_revision': revision}).status_code == 502
+    assert api_client.post(path+'/render', json={'draft_revision': revision}).status_code == 404
+    assert api_client.post(path+'/retry').status_code == 404
+    assert [r for m,r in actions if m == 'POST'] == [
+        '/api/integrate/v3/projects/linked-id/approval', '/api/integrate/v3/projects/linked-id/approval',
+        '/api/integrate/v3/projects/linked-id/approved-render', '/api/integrate/v3/projects/linked-id/approved-retry',
+    ]
+
+
+@pytest.mark.parametrize('peer', ['legacy', 'native'])
+def test_news_approval_exact_engine_contract(api_client, db, article, monkeypatch, peer):
+    import json
+    import os
+    from pathlib import Path
+    import subprocess
+    import httpx
+    from app.shorts import client as client_mod
+    from app.shorts.client import ShortsClient
+
+    worktree = os.getenv(f'CHAT_COMPAT_{peer.upper()}_ENGINE')
+    python = os.getenv('CHAT_COMPAT_ENGINE_PYTHON')
+    if not worktree or not python:
+        pytest.skip('provide exact review-qualified engine worktree and Python')
+    helper = Path(__file__).parent / 'fixtures' / 'shorts_approval_peer.py'
+    with subprocess.Popen([python, str(helper)], cwd=worktree, env={**os.environ, 'PYTHONPATH': worktree},
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
+        try:
+            pid = json.loads(proc.stdout.readline())['pid']
+            calls = []
+            def wire(req):
+                proc.stdin.write(json.dumps({'method': req.method, 'path': req.url.raw_path.decode(),
+                    'headers': dict(req.headers), 'content': req.content.decode()}) + '\n')
+                proc.stdin.flush()
+                result = json.loads(proc.stdout.readline())
+                calls.append((req.method, req.url.path, result['queued']))
+                return httpx.Response(result['status'], json=result['data'])
+            monkeypatch.setattr(client_mod, '_client', ShortsClient('http://fixture',
+                token='test-integration-token-0123456789abcdef', transport=httpx.MockTransport(wire)))
+            row = ShortsProjectRow(remote_project_id=pid, article_id=article.id, title='Fixture', status='ready')
+            db.add(row)
+            db.commit()
+            path = f'/api/v2/shorts/{row.id}'
+            current = api_client.get(path).json()['remote']
+            revision = current['draft_revision']
+            payload = {'draft_revision': revision}
+            if peer == 'legacy':
+                assert 'draft_approval' not in current
+                assert api_client.post(path+'/approval', json=payload).status_code == 503
+                assert api_client.post(path+'/render', json=payload).status_code == 503
+                assert not [r for m,r,_ in calls if m == 'POST']
+            else:
+                assert current['draft_approval'] == {'required': True, 'eligible': True, 'approved_revision': None}
+                assert api_client.post(path+'/render', json=payload).status_code == 409
+                assert api_client.post(path+'/approval', json=payload).json() == {'approved_revision': revision}
+                after = api_client.get(path).json()['remote']
+                assert after['draft_revision'] == revision and after['draft_approval']['approved_revision'] == revision
+                assert not any(q for _,_,q in calls)
+                assert api_client.post(path+'/render', json=payload).status_code == 200
+                assert calls[-1][1].endswith('/approved-render')
+                assert calls[-1][2] == [[pid, 'render', {'project_id': pid, 'quality': 'standard', 'revision': revision}]]
+        finally:
+            proc.stdin.close()
+            assert proc.wait(timeout=10) == 0
